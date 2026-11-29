@@ -1,7 +1,7 @@
-resource "port_entity" "from_workflow_run" {
-  title     = "Service provisioned by workflow"
-  blueprint = "service"
+resource "port_entity" "microservice" {
+  title     = "Example"
+  blueprint = "microservice"
 
-  run_id              = "wfr_example_run_id"
-  node_run_identifier = "wfnr_example_node_run"
+  run_id              = "wfr_<workflow run identifier>"
+  node_run_identifier = "wfnr_<node run identifier>"
 }

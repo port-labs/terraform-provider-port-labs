@@ -831,7 +831,7 @@ func TestAccPortWorkflowWorkflowTriggerOutputAndInputSchema(t *testing.T) {
 				// The provider only checks the root; the API compiles the schema and rejects it.
 				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,
 					`input_schema = jsonencode({ type = "object", properties = { name = { type = "nope" } } })`, ""),
-				ExpectError: regexp.MustCompile(`workflow trigger "called" is not a valid JSON Schema`),
+				ExpectError: regexp.MustCompile(`workflow\s+trigger\s+\\"called\\"\s+is\s+not\s+a\s+valid\s+JSON\s+Schema`),
 			},
 			{
 				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,

@@ -14,6 +14,7 @@ import (
 // Ensure provider defined types fully satisfy framework interfaces
 var _ resource.Resource = &EntityResource{}
 var _ resource.ResourceWithImportState = &EntityResource{}
+var _ resource.ResourceWithValidateConfig = &EntityResource{}
 
 func NewEntityResource() resource.Resource {
 	return &EntityResource{}

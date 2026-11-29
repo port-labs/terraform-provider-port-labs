@@ -217,13 +217,16 @@ func numberPropToState(_ context.Context, property cli.WorkflowInputProperty) (*
 
 	if jqQuery, ok := jqQueryToState(property.Default); ok {
 		prop.DefaultJqQuery = types.StringValue(jqQuery)
-	} else if value, ok := property.Default.(float64); ok {
-		prop.Default = types.Float64Value(value)
+	} else if property.Default != nil {
+		value, err := utils.AsFloat64(property.Default)
+		if err == nil {
+			prop.Default = types.Float64Value(value)
+		}
 	}
 
 	enum, enumJqQuery, err := enumToState(property.Enum, types.Float64Type, func(value any) (attr.Value, error) {
-		valueFloat, ok := value.(float64)
-		if !ok {
+		valueFloat, err := utils.AsFloat64(value)
+		if err != nil {
 			return nil, fmt.Errorf("expected a number enum value, got %T", value)
 		}
 		return types.Float64Value(valueFloat), nil
@@ -364,8 +367,8 @@ func arrayPropToState(ctx context.Context, property cli.WorkflowInputProperty, j
 		}
 
 		enum, enumJqQuery, err := enumToState(property.Items["enum"], types.Float64Type, func(value any) (attr.Value, error) {
-			valueFloat, ok := value.(float64)
-			if !ok {
+			valueFloat, err := utils.AsFloat64(value)
+			if err != nil {
 				return nil, fmt.Errorf("expected a number enum value, got %T", value)
 			}
 			return types.Float64Value(valueFloat), nil
@@ -382,8 +385,8 @@ func arrayPropToState(ctx context.Context, property cli.WorkflowInputProperty, j
 		if defaults != nil {
 			values := make([]attr.Value, 0, len(defaults))
 			for _, value := range defaults {
-				valueFloat, ok := value.(float64)
-				if !ok {
+				valueFloat, err := utils.AsFloat64(value)
+				if err != nil {
 					return nil, fmt.Errorf("expected a number default item, got %T", value)
 				}
 				values = append(values, types.Float64Value(valueFloat))

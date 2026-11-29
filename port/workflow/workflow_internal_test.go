@@ -472,6 +472,55 @@ func selfServeTriggerRoundTrip(t *testing.T, userInputs *cli.WorkflowUserInputs)
 	return result
 }
 
+func TestWorkflowNumberInputDecimalDefaultRoundTrip(t *testing.T) {
+	result := selfServeTriggerRoundTrip(t, &cli.WorkflowUserInputs{
+		Properties: map[string]cli.WorkflowInputProperty{
+			"amount": {
+				Type:    "number",
+				Title:   strPtr("Amount"),
+				Default: 1.5,
+			},
+		},
+	})
+
+	amount := result.Properties["amount"]
+	assert.Equal(t, 1.5, amount.Default)
+}
+
+func TestWorkflowNumberInputIntegerDefaultFromAPIRoundTrip(t *testing.T) {
+	// JSON numbers that are whole values sometimes decode as int when assigned to any.
+	result := selfServeTriggerRoundTrip(t, &cli.WorkflowUserInputs{
+		Properties: map[string]cli.WorkflowInputProperty{
+			"count": {
+				Type:    "number",
+				Title:   strPtr("Count"),
+				Default: 2,
+			},
+		},
+	})
+
+	assert.Equal(t, float64(2), result.Properties["count"].Default)
+}
+
+func TestWorkflowNumberArrayInputDecimalDefaultRoundTrip(t *testing.T) {
+	result := selfServeTriggerRoundTrip(t, &cli.WorkflowUserInputs{
+		Properties: map[string]cli.WorkflowInputProperty{
+			"weights": {
+				Type:  "array",
+				Title: strPtr("Weights"),
+				Items: map[string]any{
+					"type": "number",
+				},
+				Default: []any{1.5, 2},
+			},
+		},
+	})
+
+	weights := result.Properties["weights"]
+	require.NotNil(t, weights.Default)
+	assert.Equal(t, []any{1.5, 2.0}, weights.Default)
+}
+
 func TestUserInputReadOnlyAndDisabledRoundTrip(t *testing.T) {
 	result := selfServeTriggerRoundTrip(t, &cli.WorkflowUserInputs{
 		Properties: map[string]cli.WorkflowInputProperty{

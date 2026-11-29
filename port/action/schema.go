@@ -821,7 +821,7 @@ func StringPropertySchema() schema.Attribute {
 func NumberPropertySchema() schema.Attribute {
 	numberPropertySchema := map[string]schema.Attribute{
 		"default": schema.Float64Attribute{
-			MarkdownDescription: "The default of the number property",
+			MarkdownDescription: "The default of the number property. Accepts whole numbers and decimals.",
 			Optional:            true,
 		},
 		"default_jq_query": schema.StringAttribute{

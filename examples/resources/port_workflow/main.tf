@@ -29,6 +29,12 @@ resource "port_workflow" "deploy_service" {
               title   = "Maximum replicas"
               default = 3
             }
+            "cpu_per_replica" = {
+              title       = "CPU per replica"
+              description = "Fractional CPU units (for example 0.5 or 1.5)"
+              default     = 1.5
+              minimum     = 0.1
+            }
           }
         }
 

@@ -760,10 +760,12 @@ func (r *ActionResource) setCommonProperties(ctx context.Context, v cli.ActionPr
 					p.DefaultJqQuery = types.StringNull()
 				} else {
 					switch v := v.Default.(type) {
-					case float64:
-						p.Default = types.Float64Value(v)
 					case map[string]interface{}:
 						p.DefaultJqQuery = types.StringValue(v["jqQuery"].(string))
+					default:
+						if value, err := utils.AsFloat64(v); err == nil {
+							p.Default = types.Float64Value(value)
+						}
 					}
 				}
 			case *BooleanPropModel:

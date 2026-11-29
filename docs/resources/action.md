@@ -696,7 +696,7 @@ Optional:
 
 Optional:
 
-- `default` (List of Number) The default values for the number items
+- `default` (List of Number) The default values for the number items. Accepts whole numbers and decimals.
 - `enum` (List of Number) The enum of possible values for the number items
 - `enum_jq_query` (String) The jq query for the enum number items
 
@@ -758,7 +758,7 @@ Optional:
 
 Optional:
 
-- `default` (Number) The default of the number property
+- `default` (Number) The default of the number property. Accepts whole numbers and decimals.
 - `default_jq_query` (String) The default jq query of the number property
 - `depends_on` (List of String) The properties that this property depends on
 - `description` (String) The description of the property

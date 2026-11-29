@@ -379,7 +379,7 @@ Optional:
 
 Optional:
 
-- `default` (List of Number) The default value of the items.
+- `default` (List of Number) The default value of the items. Accepts whole numbers and decimals.
 - `enum` (List of Number) The values the user can pick from.
 - `enum_colors` (Map of String) The colors of the enum values.
 - `enum_jq_query` (String) A jq query resolving the values the user can pick from.
@@ -447,7 +447,7 @@ Optional:
 
 Optional:
 
-- `default` (Number) The default of the number input.
+- `default` (Number) The default of the number input. Accepts whole numbers and decimals.
 - `default_jq_query` (String) The default jq query of the number input.
 - `depends_on` (List of String) The inputs this input depends on.
 - `description` (String) The description of the number input.
@@ -991,7 +991,7 @@ Optional:
 
 Optional:
 
-- `default` (List of Number) The default value of the items.
+- `default` (List of Number) The default value of the items. Accepts whole numbers and decimals.
 - `enum` (List of Number) The values the user can pick from.
 - `enum_colors` (Map of String) The colors of the enum values.
 - `enum_jq_query` (String) A jq query resolving the values the user can pick from.
@@ -1059,7 +1059,7 @@ Optional:
 
 Optional:
 
-- `default` (Number) The default of the number input.
+- `default` (Number) The default of the number input. Accepts whole numbers and decimals.
 - `default_jq_query` (String) The default jq query of the number input.
 - `depends_on` (List of String) The inputs this input depends on.
 - `description` (String) The description of the number input.

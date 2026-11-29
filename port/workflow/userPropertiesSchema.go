@@ -197,7 +197,7 @@ func stringPropertySchema() schema.Attribute {
 func numberPropertySchema() schema.Attribute {
 	properties := map[string]schema.Attribute{
 		"default": schema.Float64Attribute{
-			MarkdownDescription: "The default of the number input.",
+			MarkdownDescription: "The default of the number input. Accepts whole numbers and decimals.",
 			Optional:            true,
 		},
 		"default_jq_query": schema.StringAttribute{
@@ -410,7 +410,7 @@ func arrayPropertySchema() schema.Attribute {
 			Optional:            true,
 			Attributes: map[string]schema.Attribute{
 				"default": schema.ListAttribute{
-					MarkdownDescription: "The default value of the items.",
+					MarkdownDescription: "The default value of the items. Accepts whole numbers and decimals.",
 					Optional:            true,
 					ElementType:         types.Float64Type,
 				},

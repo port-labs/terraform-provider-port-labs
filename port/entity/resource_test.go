@@ -2,7 +2,6 @@ package entity_test
 
 import (
 	"fmt"
-	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -924,33 +923,6 @@ func TestAccPortEntityWithMissingRelation(t *testing.T) {
 				// Delete the blueprints with force_delete_entities set to true
 				Config:  acctest.ProviderConfig + testAccActionConfig,
 				Destroy: true,
-			},
-		},
-	})
-}
-
-func TestAccPortEntityNodeRunRequiresWorkflowRunID(t *testing.T) {
-	identifier := utils.GenID()
-	config := fmt.Sprintf(`
-	resource "port_blueprint" "microservice" {
-		identifier = "%s"
-		title      = "TF Provider Test BP"
-	}
-	resource "port_entity" "microservice" {
-		title               = "Example"
-		blueprint           = port_blueprint.microservice.identifier
-		run_id              = "run_legacy_action"
-		node_run_identifier = "wfnr_test_node_run"
-	}
-	`, identifier)
-
-	resource.ParallelTest(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
-		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
-		Steps: []resource.TestStep{
-			{
-				Config:      acctest.ProviderConfig + config,
-				ExpectError: regexp.MustCompile("workflow run identifier"),
 			},
 		},
 	})

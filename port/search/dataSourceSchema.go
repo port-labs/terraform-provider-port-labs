@@ -26,7 +26,7 @@ func EntitySchema() map[string]schema.Attribute {
 			Optional:            true,
 		},
 		"run_id": schema.StringAttribute{
-			MarkdownDescription: "The action or workflow run (`wfr_...`) associated with the entity change, when applicable",
+			MarkdownDescription: "The runID of the action run that created the entity",
 			Computed:            true,
 			Optional:            true,
 		},

@@ -37,14 +37,12 @@ func EntitySchema() map[string]schema.Attribute {
 			Optional:            true,
 		},
 		"run_id": schema.StringAttribute{
-			MarkdownDescription: "Associates this create or update with a Port action run or workflow run (`wfr_...`). " +
-				"When set on apply, the change is listed under that run's **Affected entities** (and on the entity's **Runs** tab for workflow runs).",
-			Optional: true,
+			MarkdownDescription: "The runID of the action run that created the entity",
+			Optional:            true,
 		},
 		"node_run_identifier": schema.StringAttribute{
-			MarkdownDescription: "The workflow node run (`wfnr_...`) that performs the entity change. " +
-				"Only valid together with `run_id` set to a workflow run identifier.",
-			Optional: true,
+			MarkdownDescription: "The workflow node run (`wfnr_...`) that performs the entity change. Requires `run_id`.",
+			Optional:            true,
 			Validators: []validator.String{
 				stringvalidator.RegexMatches(regexp.MustCompile(`^wfnr_`), "must start with `wfnr_`"),
 				stringvalidator.AlsoRequires(path.MatchRoot("run_id")),

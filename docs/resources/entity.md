@@ -25,10 +25,10 @@ Entity resource
 - `create_missing_related_entities` (Boolean) Whether to create missing related entities
 - `icon` (String) The icon of the entity
 - `identifier` (String) The identifier of the entity
-- `node_run_identifier` (String) The workflow node run (`wfnr_...`) that performs the entity change. Only valid together with `run_id` set to a workflow run identifier.
+- `node_run_identifier` (String) The workflow node run (`wfnr_...`) that performs the entity change. Requires `run_id`.
 - `properties` (Attributes) The properties of the entity (see [below for nested schema](#nestedatt--properties))
 - `relations` (Attributes) The relations of the entity (see [below for nested schema](#nestedatt--relations))
-- `run_id` (String) Associates this create or update with a Port action run or workflow run (`wfr_...`). When set on apply, the change is listed under that run's **Affected entities** (and on the entity's **Runs** tab for workflow runs).
+- `run_id` (String) The runID of the action run that created the entity
 - `teams` (Set of String) The teams the entity belongs to
 
 ### Read-Only

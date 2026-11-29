@@ -89,7 +89,19 @@ func (r *EntityResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	en, err := r.portClient.CreateEntity(ctx, e, entityWriteOptions(state))
+	runID := ""
+	if !state.RunID.IsNull() {
+		runID = state.RunID.ValueString()
+	}
+
+	nodeRunIdentifier := ""
+	if !state.NodeRunIdentifier.IsNull() {
+		nodeRunIdentifier = state.NodeRunIdentifier.ValueString()
+	}
+
+	createMissingRelatedEntities := !state.CreateMissingRelatedEntities.IsNull() && state.CreateMissingRelatedEntities.ValueBool()
+
+	en, err := r.portClient.CreateEntity(ctx, e, runID, nodeRunIdentifier, createMissingRelatedEntities)
 	if err != nil {
 		resp.Diagnostics.AddError("failed to create entity", err.Error())
 		return
@@ -98,19 +110,6 @@ func (r *EntityResource) Create(ctx context.Context, req resource.CreateRequest,
 	writeEntityComputedFieldsToState(state, en)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
-}
-
-func entityWriteOptions(state *EntityModel) cli.EntityWriteOptions {
-	opts := cli.EntityWriteOptions{
-		CreateMissingRelatedEntities: !state.CreateMissingRelatedEntities.IsNull() && state.CreateMissingRelatedEntities.ValueBool(),
-	}
-	if !state.RunID.IsNull() {
-		opts.RunID = state.RunID.ValueString()
-	}
-	if !state.NodeRunIdentifier.IsNull() {
-		opts.NodeRunIdentifier = state.NodeRunIdentifier.ValueString()
-	}
-	return opts
 }
 
 func writeEntityComputedFieldsToState(state *EntityModel, e *cli.Entity) {
@@ -145,16 +144,26 @@ func (r *EntityResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 
-	writeOpts := entityWriteOptions(state)
+	runID := ""
+	if !state.RunID.IsNull() {
+		runID = state.RunID.ValueString()
+	}
+
+	nodeRunIdentifier := ""
+	if !state.NodeRunIdentifier.IsNull() {
+		nodeRunIdentifier = state.NodeRunIdentifier.ValueString()
+	}
+
+	createMissingRelatedEntities := !state.CreateMissingRelatedEntities.IsNull() && state.CreateMissingRelatedEntities.ValueBool()
 
 	var en *cli.Entity
 
 	isBlueprintChanged := !previousState.Blueprint.IsNull() && previousState.Blueprint.ValueString() != state.Blueprint.ValueString()
 
 	if previousState.Identifier.IsNull() || isBlueprintChanged {
-		en, err = r.portClient.CreateEntity(ctx, e, writeOpts)
+		en, err = r.portClient.CreateEntity(ctx, e, runID, nodeRunIdentifier, createMissingRelatedEntities)
 	} else {
-		en, err = r.portClient.UpdateEntity(ctx, previousState.Identifier.ValueString(), previousState.Blueprint.ValueString(), e, writeOpts)
+		en, err = r.portClient.UpdateEntity(ctx, previousState.Identifier.ValueString(), previousState.Blueprint.ValueString(), e, runID, nodeRunIdentifier, createMissingRelatedEntities)
 	}
 
 	if err != nil {

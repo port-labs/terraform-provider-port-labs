@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/go-resty/resty/v2"
 )
 
 func (c *PortClient) ReadEntity(ctx context.Context, id string, blueprint string) (*Entity, int, error) {
@@ -32,37 +30,23 @@ func (c *PortClient) ReadEntity(ctx context.Context, id string, blueprint string
 	return &pb.Entity, resp.StatusCode(), nil
 }
 
-// EntityWriteOptions are query parameters sent when creating or updating an entity.
-// RunID ties the change to an action or workflow run; NodeRunIdentifier scopes it to a
-// workflow node run when RunID is a workflow run (`wfr_...`).
-type EntityWriteOptions struct {
-	RunID                        string
-	NodeRunIdentifier            string
-	CreateMissingRelatedEntities bool
-}
-
-func applyEntityWriteOptions(req *resty.Request, opts EntityWriteOptions) {
-	if opts.RunID != "" {
-		req.SetQueryParam("run_id", opts.RunID)
-	}
-	if opts.NodeRunIdentifier != "" {
-		req.SetQueryParam("node_run_identifier", opts.NodeRunIdentifier)
-	}
-	if opts.CreateMissingRelatedEntities {
-		req.SetQueryParam("create_missing_related_entities", "true")
-	}
-}
-
-func (c *PortClient) CreateEntity(ctx context.Context, e *Entity, opts EntityWriteOptions) (*Entity, error) {
+func (c *PortClient) CreateEntity(ctx context.Context, e *Entity, runID string, nodeRunIdentifier string, createMissingRelatedEntities bool) (*Entity, error) {
 	url := "v1/blueprints/{blueprint}/entities"
 	pb := &PortBody{}
 	req := c.Client.R().
 		SetBody(e).
 		SetPathParam(("blueprint"), e.Blueprint).
 		SetQueryParam("upsert", "true").
+		SetQueryParam("run_id", runID).
 		SetResult(&pb)
 
-	applyEntityWriteOptions(req, opts)
+	if nodeRunIdentifier != "" {
+		req.SetQueryParam("node_run_identifier", nodeRunIdentifier)
+	}
+
+	if createMissingRelatedEntities {
+		req.SetQueryParam("create_missing_related_entities", "true")
+	}
 
 	resp, err := req.Post(url)
 
@@ -76,16 +60,23 @@ func (c *PortClient) CreateEntity(ctx context.Context, e *Entity, opts EntityWri
 	return &pb.Entity, nil
 }
 
-func (c *PortClient) UpdateEntity(ctx context.Context, id string, blueprint string, e *Entity, opts EntityWriteOptions) (*Entity, error) {
+func (c *PortClient) UpdateEntity(ctx context.Context, id string, blueprint string, e *Entity, runID string, nodeRunIdentifier string, createMissingRelatedEntities bool) (*Entity, error) {
 	url := "v1/blueprints/{blueprint}/entities/{identifier}"
 	pb := &PortBody{}
 	req := c.Client.R().
 		SetBody(e).
 		SetPathParam(("blueprint"), e.Blueprint).
 		SetPathParam("identifier", id).
+		SetQueryParam("run_id", runID).
 		SetResult(&pb)
 
-	applyEntityWriteOptions(req, opts)
+	if nodeRunIdentifier != "" {
+		req.SetQueryParam("node_run_identifier", nodeRunIdentifier)
+	}
+
+	if createMissingRelatedEntities {
+		req.SetQueryParam("create_missing_related_entities", "true")
+	}
 
 	resp, err := req.Put(url)
 	if err != nil {

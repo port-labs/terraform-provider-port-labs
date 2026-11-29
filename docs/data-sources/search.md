@@ -173,7 +173,7 @@ Optional:
 - `icon` (String) The icon of the entity
 - `properties` (Attributes) The properties of the entity (see [below for nested schema](#nestedatt--entities--properties))
 - `relations` (Attributes) The relations of the entity (see [below for nested schema](#nestedatt--entities--relations))
-- `run_id` (String) The action or workflow run (`wfr_...`) associated with the entity change, when applicable
+- `run_id` (String) The runID of the action run that created the entity
 - `scorecards` (Map of Object) The scorecards of the entity (see [below for nested schema](#nestedatt--entities--scorecards))
 - `teams` (Set of String) The teams the entity belongs to
 - `title` (String) The title of the entity

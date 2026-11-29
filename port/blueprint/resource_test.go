@@ -1013,7 +1013,7 @@ func TestAccPortDestroyDeleteAllEntities(t *testing.T) {
 	}
 
 	// create entity
-	_, err = portClient.CreateEntity(ctx, entity, "", false)
+	_, err = portClient.CreateEntity(ctx, entity, cli.EntityWriteOptions{})
 	if err != nil {
 		t.Fatalf("Failed to create entity: %s", err.Error())
 		return

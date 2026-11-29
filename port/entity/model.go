@@ -31,6 +31,7 @@ type EntityModel struct {
 	Title                        types.String           `tfsdk:"title"`
 	Icon                         types.String           `tfsdk:"icon"`
 	RunID                        types.String           `tfsdk:"run_id"`
+	NodeRunIdentifier            types.String           `tfsdk:"node_run_identifier"`
 	CreatedAt                    types.String           `tfsdk:"created_at"`
 	CreatedBy                    types.String           `tfsdk:"created_by"`
 	UpdatedAt                    types.String           `tfsdk:"updated_at"`

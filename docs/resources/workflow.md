@@ -64,7 +64,7 @@ Optional:
 - `event_trigger` (Block, Optional) An event trigger node that starts the workflow when an entity event occurs. (see [below for nested schema](#nestedblock--node--event_trigger))
 - `execute_workflow` (Block, Optional) An execute workflow node that starts a run of another workflow through one of its `workflow_trigger` nodes. A workflow cannot execute itself, directly or through other workflows: Port fails such a run when it starts. (see [below for nested schema](#nestedblock--node--execute_workflow))
 - `icon` (String) The icon of the node
-- `input` (Block, Optional) An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier`. (see [below for nested schema](#nestedblock--node--input))
+- `input` (Block, Optional) An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier` or `fallback`. (see [below for nested schema](#nestedblock--node--input))
 - `integration_action` (Block, Optional) An integration action node that invokes an installed integration. (see [below for nested schema](#nestedblock--node--integration_action))
 - `kafka` (Block, Optional) A Kafka node that publishes a message to the organization's Kafka topic. (see [below for nested schema](#nestedblock--node--kafka))
 - `links` (List of String) Link templates (supporting `{{ .result.field }}` interpolation) evaluated when the node run completes (max 3)

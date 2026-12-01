@@ -793,7 +793,7 @@ func conditionBlock() schema.Block {
 
 func inputBlock() schema.Block {
 	return schema.SingleNestedBlock{
-		MarkdownDescription: "An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier`.",
+		MarkdownDescription: "An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier` or `fallback`.",
 		Attributes: map[string]schema.Attribute{
 			"timeout_minutes": timeoutMinutesAttribute(),
 			"description": schema.StringAttribute{

@@ -135,5 +135,6 @@ func (r *PageResource) refreshPageToState(pm *PageModel, b *cli.Page) error {
 		return err
 	}
 	pm.PageDateFilter = pageDateFilter
+	pm.DisplayPageDateFilter = types.BoolPointerValue(b.DisplayPageDateFilter)
 	return nil
 }

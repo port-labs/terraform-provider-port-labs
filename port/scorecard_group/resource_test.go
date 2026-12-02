@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/acctest"
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/cli"
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/consts"
@@ -437,6 +438,133 @@ func TestAccPortScorecardGroupRulePropertiesAndRelations(t *testing.T) {
 					resource.TestMatchResourceAttr("port_scorecard_group.test", "rules.0.properties", regexp.MustCompile(`"high"`)),
 					resource.TestMatchResourceAttr("port_scorecard_group.test", "rules.0.relations", regexp.MustCompile(regexp.QuoteMeta(ruleRelationKey))),
 				),
+			},
+		},
+	})
+}
+
+func testAccSharedRulesGroupHCL(groupIdentifier string, blueprintRefs []string, extra string) string {
+	return fmt.Sprintf(`
+	resource "port_scorecard_group" "test" {
+		identifier = "%s"
+		title      = "Scorecard Group Migration"
+		blueprints = [%s]
+		rules = %s
+		%s
+		depends_on = [port_blueprint.microservice, port_blueprint.database]
+	}`, groupIdentifier, strings.Join(blueprintRefs, ", "), testAccHasAuthorRuleHCL(), extra)
+}
+
+func testAccCreateStandaloneScorecard(t *testing.T, blueprintID, scorecardID string) {
+	t.Helper()
+	client, ctx := testAccPortClient(t)
+	_, err := client.CreateScorecard(ctx, blueprintID, &cli.Scorecard{
+		Identifier: scorecardID,
+		Title:      "Standalone Scorecard",
+		Rules: []cli.Rule{{
+			Identifier: "has-author",
+			Title:      "Has Author",
+			Level:      "Gold",
+			Query: cli.Query{
+				Combinator: "and",
+				Conditions: []any{map[string]any{"property": "author", "operator": "isNotEmpty"}},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("failed to create standalone scorecard %q on %s: %v", scorecardID, blueprintID, err)
+	}
+}
+
+func testAccCheckScorecardExists(t *testing.T, blueprintID string, scorecardIDs ...string) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		client, ctx := testAccPortClient(t)
+		for _, scorecardID := range scorecardIDs {
+			if _, _, err := client.ReadScorecard(ctx, blueprintID, scorecardID); err == nil {
+				return nil
+			}
+		}
+		return fmt.Errorf("no scorecard %v found on blueprint %q", scorecardIDs, blueprintID)
+	}
+}
+
+func testAccDeleteScorecards(t *testing.T, blueprintID string, scorecardIDs ...string) {
+	t.Helper()
+	client, ctx := testAccPortClient(t)
+	for _, scorecardID := range scorecardIDs {
+		_ = client.DeleteScorecard(ctx, blueprintID, scorecardID)
+	}
+}
+
+func TestAccPortScorecardGroupConvertFromScorecard(t *testing.T) {
+	enableScorecardGroupBeta(t)
+	svcIdentifier := utils.GenID()
+	dbIdentifier := utils.GenID()
+	scorecardIdentifier := utils.GenID()
+	blueprints := testAccCreateBlueprintConfig("microservice", svcIdentifier) + testAccCreateBlueprintConfig("database", dbIdentifier)
+	groupConfig := testAccSharedRulesGroupHCL(
+		scorecardIdentifier,
+		[]string{"port_blueprint.microservice.identifier", "port_blueprint.database.identifier"},
+		fmt.Sprintf(`convert_from_scorecard = "%s"`, scorecardIdentifier),
+	)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.ProviderConfig + blueprints,
+			},
+			{
+				PreConfig: func() { testAccCreateStandaloneScorecard(t, svcIdentifier, scorecardIdentifier) },
+				Config:    acctest.ProviderConfig + blueprints + groupConfig,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_scorecard_group.test", "identifier", scorecardIdentifier),
+					resource.TestCheckResourceAttr("port_scorecard_group.test", "convert_from_scorecard", scorecardIdentifier),
+					resource.TestCheckResourceAttr("port_scorecard_group.test", "blueprints.#", "2"),
+					resource.TestCheckResourceAttr("port_scorecard_group.test", "rules.#", "1"),
+					resource.TestCheckResourceAttr("port_scorecard_group.test", "rules.0.identifier", "has-author"),
+					testAccCheckScorecardExists(t, svcIdentifier, scorecardIdentifier),
+					testAccCheckScorecardExists(t, dbIdentifier, dbIdentifier+"_"+scorecardIdentifier),
+				),
+			},
+		},
+	})
+}
+
+func TestAccPortScorecardGroupDisbandOnShrink(t *testing.T) {
+	enableScorecardGroupBeta(t)
+	svcIdentifier := utils.GenID()
+	dbIdentifier := utils.GenID()
+	groupIdentifier := utils.GenID()
+	blueprints := testAccCreateBlueprintConfig("microservice", svcIdentifier) + testAccCreateBlueprintConfig("database", dbIdentifier)
+	remainingScorecardIDs := []string{groupIdentifier, svcIdentifier + "_" + groupIdentifier}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.ProviderConfig + blueprints + testAccSharedRulesGroupHCL(
+					groupIdentifier,
+					[]string{"port_blueprint.microservice.identifier", "port_blueprint.database.identifier"},
+					"",
+				),
+				Check: resource.TestCheckResourceAttr("port_scorecard_group.test", "blueprints.#", "2"),
+			},
+			{
+				Config: acctest.ProviderConfig + blueprints + testAccSharedRulesGroupHCL(
+					groupIdentifier,
+					[]string{"port_blueprint.microservice.identifier"},
+					"",
+				),
+				// The disbanded group reads as 404 on refresh, so the follow-up plan wants to create it again.
+				ExpectNonEmptyPlan: true,
+				Check:              testAccCheckScorecardExists(t, svcIdentifier, remainingScorecardIDs...),
+			},
+			{
+				PreConfig: func() { testAccDeleteScorecards(t, svcIdentifier, remainingScorecardIDs...) },
+				Config:    acctest.ProviderConfig + blueprints,
 			},
 		},
 	})

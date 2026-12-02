@@ -1,0 +1,97 @@
+---
+page_title: "Migrate a scorecard to a scorecard group"
+subcategory: ""
+description: |-
+  Convert a port_scorecard into a port_scorecard_group without losing its identifier or rule results, and return a disbanded group to a standalone scorecard.
+---
+
+# Migrate a scorecard to a scorecard group
+
+This guide shows how to convert a standalone scorecard that you manage with `port_scorecard` into a scorecard group that you manage with `port_scorecard_group`. It also shows what to do when Port disbands a group and the remaining scorecard becomes standalone again.
+
+~> **Note:** `port_scorecard_group` is in beta. Set `PORT_BETA_FEATURES_ENABLED=true` before you run Terraform. Scorecard groups are also protected by the `SCORECARD_GROUPS` organization feature flag.
+
+## How the conversion works
+
+When `convert_from_scorecard` is set, the provider creates the group with the [create a scorecard group from an existing scorecard](https://docs.port.io/api-reference/create-a-scorecard-group-from-an-existing-scorecard/) API instead of the regular create API. Port then:
+
+- Keeps the identifier and rule results of the source scorecard, and updates it with the rules and filter that you set for its blueprint.
+- Creates a scorecard for each other blueprint, with the identifier `{blueprint}_{group identifier}`.
+
+`convert_from_scorecard` is used only on create. If you change or remove it later, Terraform updates the state only and shows a warning.
+
+## Convert a scorecard into a group
+
+1. Write the `port_scorecard_group` resource. Include the blueprint of the source scorecard in `blueprints` (shared rules mode) or as a key of `scorecards` (per-blueprint mode). Set `identifier` to the identifier of the source scorecard, and set `convert_from_scorecard` to the same value.
+
+   ```hcl
+   resource "port_scorecard_group" "readiness" {
+     identifier             = "production-readiness"
+     title                  = "Production Readiness"
+     convert_from_scorecard = "production-readiness"
+     blueprints = [
+       port_blueprint.microservice.identifier,
+       port_blueprint.database.identifier,
+     ]
+     rules = [{
+       identifier = "has-author"
+       title      = "Has Author"
+       level      = "Gold"
+       query = {
+         combinator = "and"
+         conditions = [jsonencode({
+           property = "author"
+           operator = "isNotEmpty"
+         })]
+       }
+     }]
+   }
+   ```
+
+2. Remove the old `port_scorecard` block from your configuration.
+
+3. Remove the old scorecard from the Terraform state. This step does not delete the scorecard in Port:
+
+   ```shell
+   terraform state rm port_scorecard.readiness
+   ```
+
+4. Run `terraform apply`.
+
+5. Run `terraform plan`. The plan must show no changes.
+
+!> **WARNING:** Do not keep the old `port_scorecard` in the state after the conversion. If Terraform destroys it, Port deletes the scorecard and its rule results.
+
+Do not create the group without `convert_from_scorecard` when the standalone scorecard already exists. The regular create API does not keep the rule results of the existing scorecard.
+
+If the group will only ever have one blueprint, keep the standalone `port_scorecard`. A scorecard group is useful when the same standard applies to two or more blueprints.
+
+## Groups that shrink to one blueprint
+
+When an update shrinks a group that has two or more blueprints to one blueprint, Port disbands the group (see [change a scorecard group](https://docs.port.io/api-reference/change-a-scorecard-group-and-related-scorecards/)). The remaining scorecard becomes a standalone scorecard and keeps its rules and results. A group that was created with one blueprint is not disbanded.
+
+Port also deletes the group when you remove its last scorecard with the [remove a scorecard from a group](https://docs.port.io/api-reference/remove-a-scorecard-from-a-group/) API.
+
+The provider handles a disband like this:
+
+- `terraform plan` shows the warning "scorecard group will be disbanded" before you apply the change.
+- `terraform apply` shows the warning "scorecard group was disbanded", with the import command for the remaining scorecard.
+- The next refresh cannot find the group, so Terraform removes `port_scorecard_group` from the state.
+
+## Return a disbanded group to a standalone scorecard
+
+1. Remove the `port_scorecard_group` block from your configuration.
+
+2. If the group is still in the state, remove it. Do not destroy it, because a destroy deletes all scorecards of the group:
+
+   ```shell
+   terraform state rm port_scorecard_group.readiness
+   ```
+
+3. Add a `port_scorecard` block that matches the remaining scorecard, and import it. The scorecard identifier is in the apply warning. It is the source scorecard identifier for a converted group, or `{blueprint}_{group identifier}` for other members:
+
+   ```shell
+   terraform import port_scorecard.readiness examples-sc-migration-svc:production-readiness
+   ```
+
+4. Run `terraform plan`. The plan must show no changes.

@@ -78,7 +78,12 @@ func (r *ScorecardGroupResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 
-	createdGroup, err := r.portClient.CreateScorecardGroup(ctx, group)
+	var createdGroup *cli.ScorecardGroup
+	if sourceScorecard := state.ConvertFromScorecard.ValueString(); sourceScorecard != "" {
+		createdGroup, err = r.portClient.CreateScorecardGroupFromScorecard(ctx, sourceScorecard, group)
+	} else {
+		createdGroup, err = r.portClient.CreateScorecardGroup(ctx, group)
+	}
 	if err != nil {
 		resp.Diagnostics.AddError("failed to create scorecard group", err.Error())
 		return
@@ -142,8 +147,21 @@ func (r *ScorecardGroupResource) Update(ctx context.Context, req resource.Update
 		return
 	}
 	if updatedGroup == nil {
-		resp.Diagnostics.AddError("failed to update scorecard group", "scorecard group was deleted by the API")
-		return
+		groupIdentifier := previousState.Identifier.ValueString()
+		readGroup, statusCode, err := r.portClient.ReadScorecardGroup(ctx, groupIdentifier)
+		if err != nil {
+			if statusCode != 404 {
+				resp.Diagnostics.AddError("failed to read scorecard group after update", err.Error())
+				return
+			}
+			resp.Diagnostics.AddWarning("scorecard group was disbanded", r.disbandedGroupMessage(ctx, groupIdentifier, state))
+			state.ID = previousState.ID
+			state.UpdatedAt = previousState.UpdatedAt
+			state.UpdatedBy = previousState.UpdatedBy
+			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+			return
+		}
+		updatedGroup = readGroup
 	}
 
 	if err := r.refreshScorecardGroupState(ctx, state, updatedGroup, false); err != nil {

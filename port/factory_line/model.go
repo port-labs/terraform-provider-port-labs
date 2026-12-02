@@ -64,6 +64,7 @@ type DevinExecutorSettingsModel struct {
 
 type CustomWorkflowExecutorSettingsModel struct {
 	Workflow types.String `tfsdk:"workflow"`
+	Mode     types.String `tfsdk:"mode"`
 }
 
 type HumanExecutorSettingsModel struct {

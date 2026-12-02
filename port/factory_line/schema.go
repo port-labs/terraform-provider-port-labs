@@ -30,6 +30,8 @@ var factoryAIReasoningEffort = []string{
 	"none", "dynamic", "off", "minimal", "low", "medium", "high", "xhigh", "max",
 }
 
+var customWorkflowModes = []string{"report", "subworkflow"}
+
 func (r *FactoryLineResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages a Port software factory line (`v1/factory/lines`). Each `stage` declares an `executor` " +
@@ -268,11 +270,24 @@ func devinSettingsBlock() schema.Block {
 
 func customWorkflowSettingsBlock() schema.Block {
 	return schema.SingleNestedBlock{
-		MarkdownDescription: "Settings for executor `custom_workflow`.",
+		MarkdownDescription: "Settings for executor `custom_workflow`. " +
+			"Use `mode = \"subworkflow\"` to run the workflow as a sub-workflow: it must expose a published " +
+			"`WORKFLOW_TRIGGER` node with identifier `factory` (inputs `work_item`, `stage_run`, `prompt`) " +
+			"and return its answer via that trigger's output. The default `report` mode expects a self-service " +
+			"trigger with `work_item` and `stage_run` inputs and a `POST /v1/factory/work-items/.../report` completion.",
 		Attributes: map[string]schema.Attribute{
 			"workflow": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Workflow identifier to run.",
+			},
+			"mode": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				MarkdownDescription: "How the stage completes: `report` (default) or `subworkflow`.",
+				Validators: []validator.String{
+					stringvalidator.OneOf(customWorkflowModes...),
+				},
+				Default: stringdefault.StaticString("report"),
 			},
 		},
 	}

@@ -7,7 +7,7 @@ description: |-
 
 # port_factory_line (Resource)
 
-Manages a Port software factory line, including stage definitions and executor settings. Stages can use the `factory_ai_managed_agent` executor (Port PR #23963) to run Factory.ai Droids.
+Manages a Port software factory line, including stage definitions and executor settings. Stages can use the `factory_ai_managed_agent` executor to run Factory.ai Droids, or `custom_workflow` with `mode = "subworkflow"` so the system workflow runs the workflow and reads its `factory` trigger output (Port #24231).
 
 ## Example Usage
 
@@ -70,6 +70,11 @@ Optional:
 - `checkpoints` (String) JSON array string (use `jsonencode`).
 
 Exactly one executor settings block must match `executor` (not required for `none`).
+
+#### Nested Schema for `stage.custom_workflow`
+
+- `workflow` (String) Workflow identifier to run.
+- `mode` (String) `report` (default) or `subworkflow`. With `report`, the workflow uses a self-service trigger whose inputs include `work_item` and `stage_run`, and the run must complete by calling `POST /v1/factory/work-items/<work_item>/report`. With `subworkflow`, the system workflow runs the workflow with `wait: true` and reads the answer from a published `WORKFLOW_TRIGGER` node with identifier `factory` (inputs `work_item`, `stage_run`, `prompt`).
 
 #### Nested Schema for `stage.factory_ai_managed_agent`
 

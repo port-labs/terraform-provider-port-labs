@@ -200,6 +200,7 @@ func executorSettingsFromStage(stage StageModel) (json.RawMessage, error) {
 		}
 		m := map[string]any{}
 		putStringRequired(m, "workflow", stage.CustomWorkflow.Workflow)
+		putString(m, "mode", stage.CustomWorkflow.Mode)
 		return json.Marshal(m)
 	case "human":
 		if stage.Human == nil {

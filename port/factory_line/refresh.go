@@ -190,8 +190,13 @@ func applyExecutorSettingsToModel(stage *StageModel, executor string, raw json.R
 		if err := json.Unmarshal(raw, &body); err != nil {
 			return err
 		}
+		mode := stringField(body, "mode")
+		if mode.IsNull() {
+			mode = types.StringValue("report")
+		}
 		stage.CustomWorkflow = &CustomWorkflowExecutorSettingsModel{
 			Workflow: stringField(body, "workflow"),
+			Mode:     mode,
 		}
 	case "human":
 		var body map[string]any

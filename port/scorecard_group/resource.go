@@ -156,6 +156,8 @@ func (r *ScorecardGroupResource) Update(ctx context.Context, req resource.Update
 			}
 			resp.Diagnostics.AddWarning("scorecard group was disbanded", r.disbandedGroupMessage(ctx, groupIdentifier, state))
 			state.ID = previousState.ID
+			state.CreatedAt = previousState.CreatedAt
+			state.CreatedBy = previousState.CreatedBy
 			state.UpdatedAt = previousState.UpdatedAt
 			state.UpdatedBy = previousState.UpdatedBy
 			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)

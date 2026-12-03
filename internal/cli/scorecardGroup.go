@@ -140,6 +140,9 @@ func (c *PortClient) DeleteScorecardGroup(ctx context.Context, identifier string
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode() == 404 {
+		return nil
+	}
 	var pb PortBodyDelete
 	err = json.Unmarshal(resp.Body(), &pb)
 	if err != nil {

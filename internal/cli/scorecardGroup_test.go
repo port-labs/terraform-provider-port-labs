@@ -52,6 +52,18 @@ func TestCreateScorecardGroupFromScorecard(t *testing.T) {
 	assert.Equal(t, []string{"service", "database"}, group.Blueprints)
 }
 
+func TestDeleteScorecardGroupIgnoresNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok": false, "error": "not_found", "message": "Scorecard group was not found"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	client := &PortClient{Client: resty.New().SetBaseURL(server.URL)}
+	require.NoError(t, client.DeleteScorecardGroup(context.Background(), "gone"))
+}
+
 func TestCreateScorecardGroupFromScorecardReturnsAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

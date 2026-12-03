@@ -88,6 +88,6 @@ jobs:
       version: ${{ inputs.version }}
       port_run_id: ${{ inputs.port_run_id }}
     secrets:
-      PORT_MACHINE_USER_GITHUB_TOKEN: ${{ secrets.PORT_MACHINE_USER_GITHUB_TOKEN }}
+      RELEASER_GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
     permissions:
       contents: write

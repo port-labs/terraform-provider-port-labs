@@ -793,7 +793,7 @@ func conditionBlock() schema.Block {
 
 func inputBlock() schema.Block {
 	return schema.SingleNestedBlock{
-		MarkdownDescription: "An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier`.",
+		MarkdownDescription: "An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier` or `fallback`.",
 		Attributes: map[string]schema.Attribute{
 			"timeout_minutes": timeoutMinutesAttribute(),
 			"description": schema.StringAttribute{
@@ -1061,7 +1061,7 @@ func WorkflowBlocks() map[string]schema.Block {
 						},
 					},
 					"fallback": schema.BoolAttribute{
-						MarkdownDescription: "Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`.",
+						MarkdownDescription: "Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches, or as the \"On timeout\" branch of an `input` node, taken when no response arrives before `timeout_minutes`. Cannot be combined with `source_outlet_identifier`.",
 						Optional:            true,
 					},
 				},

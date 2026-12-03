@@ -52,6 +52,27 @@ func TestCreateScorecardGroupFromScorecard(t *testing.T) {
 	assert.Equal(t, []string{"service", "database"}, group.Blueprints)
 }
 
+func TestCreateScorecardGroupFromScorecardReadsGroupWhenResponseIsEmpty(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/scorecard-groups/from-scorecard/readiness":
+			_, _ = w.Write([]byte(`{"ok": true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/scorecard-groups/readiness":
+			_, _ = w.Write([]byte(`{"ok": true, "scorecardGroup": {"identifier": "readiness", "title": "Readiness", "blueprints": ["service"]}}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := &PortClient{Client: resty.New().SetBaseURL(server.URL)}
+	group, err := client.CreateScorecardGroupFromScorecard(context.Background(), "readiness", &ScorecardGroup{Identifier: "readiness"})
+	require.NoError(t, err)
+	assert.Equal(t, "readiness", group.Identifier)
+	assert.Equal(t, []string{"service"}, group.Blueprints)
+}
+
 func TestDeleteScorecardGroupIgnoresNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

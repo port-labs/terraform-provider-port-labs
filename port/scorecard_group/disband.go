@@ -3,6 +3,7 @@ package scorecard_group
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -12,14 +13,20 @@ import (
 
 var _ resource.ResourceWithModifyPlan = &ScorecardGroupResource{}
 
+type attributeGetter func(context.Context, path.Path, interface{}) diag.Diagnostics
+
 func (r *ScorecardGroupResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	if req.State.Raw.IsNull() {
+		r.validateSourceScorecard(ctx, req, resp)
 		return
 	}
 
-	priorMembers, priorKnown := memberCount(ctx, req.State.GetAttribute, &resp.Diagnostics)
-	plannedMembers, plannedKnown := memberCount(ctx, req.Plan.GetAttribute, &resp.Diagnostics)
-	if priorKnown && plannedKnown && priorMembers >= 2 && plannedMembers == 1 {
+	priorBlueprints, priorKnown := groupBlueprints(ctx, req.State.GetAttribute, &resp.Diagnostics)
+	plannedBlueprints, plannedKnown := groupBlueprints(ctx, req.Plan.GetAttribute, &resp.Diagnostics)
+	if priorKnown && plannedKnown && len(priorBlueprints) >= 2 && len(plannedBlueprints) == 1 {
 		resp.Diagnostics.AddWarning(
 			"scorecard group will be disbanded",
 			"This change shrinks the scorecard group from two or more blueprints to one blueprint. Port disbands the group: "+
@@ -42,15 +49,64 @@ func (r *ScorecardGroupResource) ModifyPlan(ctx context.Context, req resource.Mo
 	}
 }
 
-func memberCount(ctx context.Context, get func(context.Context, path.Path, interface{}) diag.Diagnostics, diags *diag.Diagnostics) (int, bool) {
+// validateSourceScorecard fails the plan when the source scorecard is not found on any blueprint of the group.
+// It skips the check when the blueprints are not known yet or when Port returns an error other than 404.
+func (r *ScorecardGroupResource) validateSourceScorecard(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	var source types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("convert_from_scorecard"), &source)...)
+	if source.IsNull() || source.IsUnknown() || source.ValueString() == "" || r.portClient == nil {
+		return
+	}
+	blueprints, known := groupBlueprints(ctx, req.Plan.GetAttribute, &resp.Diagnostics)
+	if !known || len(blueprints) == 0 {
+		return
+	}
+	for _, blueprint := range blueprints {
+		_, statusCode, err := r.portClient.ReadScorecard(ctx, blueprint, source.ValueString())
+		if err == nil || statusCode != 404 {
+			return
+		}
+	}
+	resp.Diagnostics.AddAttributeError(
+		path.Root("convert_from_scorecard"),
+		"source scorecard not found",
+		fmt.Sprintf("No scorecard %q exists on the blueprints of this group (%s). "+
+			"The source scorecard must exist, and its blueprint must be in `blueprints` or be a key of `scorecards`.",
+			source.ValueString(), strings.Join(blueprints, ", ")),
+	)
+}
+
+// groupBlueprints returns the distinct blueprint identifiers in `blueprints` and `scorecards`.
+// The second return value is false when a value is not known yet.
+func groupBlueprints(ctx context.Context, get attributeGetter, diags *diag.Diagnostics) ([]string, bool) {
 	var blueprints types.Set
 	var scorecards types.Map
 	diags.Append(get(ctx, path.Root("blueprints"), &blueprints)...)
 	diags.Append(get(ctx, path.Root("scorecards"), &scorecards)...)
 	if blueprints.IsUnknown() || scorecards.IsUnknown() {
-		return 0, false
+		return nil, false
 	}
-	return len(blueprints.Elements()) + len(scorecards.Elements()), true
+
+	seen := make(map[string]struct{})
+	var result []string
+	add := func(blueprint string) {
+		if _, ok := seen[blueprint]; ok {
+			return
+		}
+		seen[blueprint] = struct{}{}
+		result = append(result, blueprint)
+	}
+	for _, element := range blueprints.Elements() {
+		blueprint, ok := element.(types.String)
+		if !ok || blueprint.IsUnknown() {
+			return nil, false
+		}
+		add(blueprint.ValueString())
+	}
+	for blueprint := range scorecards.Elements() {
+		add(blueprint)
+	}
+	return result, true
 }
 
 func memberBlueprints(state *ScorecardGroupModel) []string {
@@ -78,6 +134,8 @@ func (r *ScorecardGroupResource) disbandedGroupMessage(ctx context.Context, grou
 		return message
 	}
 	blueprint := blueprints[0]
+	// Best-effort guess of the remaining scorecard identifier, based on Port's naming:
+	// a converted group keeps the source identifier, and other members are `{blueprint}_{group}`.
 	candidates := []string{groupIdentifier, fmt.Sprintf("%s_%s", blueprint, groupIdentifier)}
 	if source := state.ConvertFromScorecard.ValueString(); source != "" && source != groupIdentifier {
 		candidates = append([]string{source}, candidates...)

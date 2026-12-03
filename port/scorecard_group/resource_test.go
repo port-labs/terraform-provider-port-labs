@@ -311,6 +311,33 @@ func TestAccPortScorecardGroupBetaDisabled(t *testing.T) {
 	})
 }
 
+func TestAccPortScorecardGroupRejectsBothModes(t *testing.T) {
+	enableScorecardGroupBeta(t)
+	config := fmt.Sprintf(`
+	resource "port_scorecard_group" "test" {
+		identifier = "both-modes"
+		title      = "Both Modes"
+		blueprints = ["service"]
+		rules      = %s
+		scorecards = {
+			service = {
+				rules = %s
+			}
+		}
+	}`, testAccHasAuthorRuleHCL(), testAccHasAuthorRuleHCL())
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      acctest.ProviderConfig + config,
+				ExpectError: regexp.MustCompile("Invalid Attribute Combination"),
+			},
+		},
+	})
+}
+
 func TestAccPortScorecardGroupPropertiesAndRelations(t *testing.T) {
 	enableScorecardGroupBeta(t)
 

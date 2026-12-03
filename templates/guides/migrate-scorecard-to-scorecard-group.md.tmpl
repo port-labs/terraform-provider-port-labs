@@ -20,6 +20,8 @@ When `convert_from_scorecard` is set, the provider creates the group with the [c
 
 `convert_from_scorecard` is used only on create. If you change or remove it later, Terraform updates the state only and shows a warning.
 
+When you plan the create, the provider looks for the source scorecard on each blueprint of the group. If it does not find the scorecard on any of them, the plan fails. A group uses either `blueprints` and `rules` (shared rules mode) or `scorecards` (per-blueprint mode). Terraform rejects a configuration that sets both.
+
 ## Convert a scorecard into a group
 
 1. Write the `port_scorecard_group` resource. Include the blueprint of the source scorecard in `blueprints` (shared rules mode) or as a key of `scorecards` (per-blueprint mode). Set `identifier` to the identifier of the source scorecard, and set `convert_from_scorecard` to the same value.

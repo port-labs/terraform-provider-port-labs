@@ -29,6 +29,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.TERRAFORM_RELEASER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TERRAFORM_RELEASER_APP_PEM }}
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -51,7 +58,7 @@ jobs:
 
       - name: Fail if tag already exists
         env:
-          GH_TOKEN: ${{ secrets.PORT_MACHINE_USER_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           VERSION: ${{ steps.normalize.outputs.version }}
         run: |
           set -euo pipefail
@@ -63,7 +70,7 @@ jobs:
       - name: Create GitHub release
         env:
           # PAT so the new tag can trigger cd.yml; GITHUB_TOKEN events do not.
-          GH_TOKEN: ${{ secrets.PORT_MACHINE_USER_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           VERSION: ${{ steps.normalize.outputs.version }}
         run: |
           set -euo pipefail

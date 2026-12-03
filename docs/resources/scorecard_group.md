@@ -14,6 +14,10 @@ description: |-
   Shared rules mode — set blueprints, rules, and optionally filters to apply the same rules to multiple blueprints.Per-blueprint mode — set scorecards to define different filter/rules per blueprint.
   See the Port documentation https://docs.getport.io/governance/standards-and-compliance/manage-scorecards/ for more information about scorecards.
   scorecard_properties sets _scorecard blueprint property values on every member scorecard in the group. group_properties sets _scorecard_group blueprint property values on the group entity. scorecard_relations and group_relations set relations on member scorecards and the group entity respectively. Each rule also accepts optional properties and relations for custom _rule blueprint fields. Define the property and relation schema on the system blueprints first (for example with port_system_blueprint), then reference those keys in jsonencode({...}). Use depends_on so the scorecard group is created only after the blueprint schema exists.
+  Convert an existing scorecard into a group
+  Set convert_from_scorecard to the identifier of a standalone scorecard to convert it into a scorecard group on create. Port keeps the identifier and rule results of the source scorecard, and creates the scorecards for the other blueprints as {blueprint}_{group identifier}. Include the blueprint of the source scorecard in blueprints or scorecards. Before you apply, replace the old port_scorecard resource with a removed block with destroy = false (or run terraform state rm). If the plan shows that the old scorecard will be destroyed, do not apply: Terraform deletes the scorecard before the group can convert it. See the migration guide ../guides/migrate-scorecard-to-scorecard-group.md for the full procedure.
+  Groups that shrink to one blueprint
+  ~> Note: When an update shrinks a group that has two or more blueprints to one blueprint, Port disbands the group. The remaining scorecard becomes a standalone scorecard and keeps its rules and results. Terraform then removes the port_scorecard_group resource from the state and shows a warning. To manage the remaining scorecard, import it with terraform import port_scorecard.<name> <blueprint>:<scorecard identifier>. A group that was created with one blueprint is not disbanded.
   Example Usage (shared rules)
   
   
@@ -273,6 +277,14 @@ See the [Port documentation](https://docs.getport.io/governance/standards-and-co
 
 `scorecard_properties` sets `_scorecard` blueprint property values on every member scorecard in the group. `group_properties` sets `_scorecard_group` blueprint property values on the group entity. `scorecard_relations` and `group_relations` set relations on member scorecards and the group entity respectively. Each rule also accepts optional `properties` and `relations` for custom `_rule` blueprint fields. Define the property and relation schema on the system blueprints first (for example with `port_system_blueprint`), then reference those keys in `jsonencode({...})`. Use `depends_on` so the scorecard group is created only after the blueprint schema exists.
 
+## Convert an existing scorecard into a group
+
+Set `convert_from_scorecard` to the identifier of a standalone scorecard to convert it into a scorecard group on create. Port keeps the identifier and rule results of the source scorecard, and creates the scorecards for the other blueprints as `{blueprint}_{group identifier}`. Include the blueprint of the source scorecard in `blueprints` or `scorecards`. Before you apply, replace the old `port_scorecard` resource with a `removed` block with `destroy = false` (or run `terraform state rm`). If the plan shows that the old scorecard will be destroyed, do not apply: Terraform deletes the scorecard before the group can convert it. See the [migration guide](../guides/migrate-scorecard-to-scorecard-group.md) for the full procedure.
+
+## Groups that shrink to one blueprint
+
+~> **Note:** When an update shrinks a group that has two or more blueprints to one blueprint, Port disbands the group. The remaining scorecard becomes a standalone scorecard and keeps its rules and results. Terraform then removes the `port_scorecard_group` resource from the state and shows a warning. To manage the remaining scorecard, import it with `terraform import port_scorecard.<name> <blueprint>:<scorecard identifier>`. A group that was created with one blueprint is not disbanded.
+
 ## Example Usage (shared rules)
 
 ```hcl
@@ -526,6 +538,7 @@ resource "port_scorecard_group" "readiness" {
 ### Optional
 
 - `blueprints` (Set of String) Blueprint identifiers that share the same rules (and optional filters). Use this for shared-rules mode. Conflicts with `scorecards`.
+- `convert_from_scorecard` (String) The identifier of an existing standalone scorecard to convert into this scorecard group. Only used on create: the provider calls the [create a scorecard group from an existing scorecard](https://docs.port.io/api-reference/create-a-scorecard-group-from-an-existing-scorecard/) API instead of the regular create API. The source scorecard keeps its identifier and rule results. The blueprint of the source scorecard must be in `blueprints` or be a key of `scorecards`. Changing or removing this value after create has no effect on Port.
 - `filters` (Attributes Map) Optional filters per blueprint in shared-rules mode, keyed by blueprint identifier. Conflicts with `scorecards`. (see [below for nested schema](#nestedatt--filters))
 - `group_properties` (String) Additional `_scorecard_group` blueprint properties applied to the scorecard group entity, as a JSON encoded string. Property keys must match custom properties you added to the `_scorecard_group` blueprint.
 - `group_relations` (String) Additional `_scorecard_group` blueprint relations applied to the scorecard group entity, as a JSON encoded string. Relation values can be a string, an array of strings, or `null` to clear a relation.

@@ -84,7 +84,7 @@ jobs:
   pulumi:
     name: pulumi-port create-release
     needs: create_release
-    uses: port-labs/pulumi-port/.github/workflows/create-release.yaml@dlvhdr/ci-rename-token-name
+    uses: port-labs/pulumi-port/.github/workflows/create-release.yaml@main
     with:
       version: ${{ inputs.version }}
       port_run_id: ${{ inputs.port_run_id }}

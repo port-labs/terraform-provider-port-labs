@@ -35,6 +35,7 @@ jobs:
         with:
           client-id: ${{ vars.TERRAFORM_RELEASER_APP_CLIENT_ID }}
           private-key: ${{ secrets.TERRAFORM_RELEASER_APP_PEM }}
+          repositories: ${{ github.repository }},port-labs/pulumi-port
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -87,7 +88,5 @@ jobs:
     with:
       version: ${{ inputs.version }}
       port_run_id: ${{ inputs.port_run_id }}
-    secrets:
-      RELEASER_GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
     permissions:
       contents: write

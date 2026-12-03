@@ -207,7 +207,7 @@ See the [Port documentation](https://docs.getport.io/governance/standards-and-co
 
 ## Convert an existing scorecard into a group
 
-Set ` + "`convert_from_scorecard`" + ` to the identifier of a standalone scorecard to convert it into a scorecard group on create. Port keeps the identifier and rule results of the source scorecard, and creates the scorecards for the other blueprints as ` + "`{blueprint}_{group identifier}`" + `. Include the blueprint of the source scorecard in ` + "`blueprints`" + ` or ` + "`scorecards`" + `. Before you apply, remove the old ` + "`port_scorecard`" + ` resource from your configuration and from the state with ` + "`terraform state rm`" + `, so that Terraform does not delete the scorecard. See the [migration guide](../guides/migrate-scorecard-to-scorecard-group.md) for the full procedure.
+Set ` + "`convert_from_scorecard`" + ` to the identifier of a standalone scorecard to convert it into a scorecard group on create. Port keeps the identifier and rule results of the source scorecard, and creates the scorecards for the other blueprints as ` + "`{blueprint}_{group identifier}`" + `. Include the blueprint of the source scorecard in ` + "`blueprints`" + ` or ` + "`scorecards`" + `. Before you apply, replace the old ` + "`port_scorecard`" + ` resource with a ` + "`removed`" + ` block with ` + "`destroy = false`" + ` (or run ` + "`terraform state rm`" + `). If the plan shows that the old scorecard will be destroyed, do not apply: Terraform deletes the scorecard before the group can convert it. See the [migration guide](../guides/migrate-scorecard-to-scorecard-group.md) for the full procedure.
 
 ## Groups that shrink to one blueprint
 

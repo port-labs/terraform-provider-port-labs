@@ -50,19 +50,26 @@ When you plan the create, the provider looks for the source scorecard on each bl
    }
    ```
 
-2. Remove the old `port_scorecard` block from your configuration.
+2. Replace the old `port_scorecard` block with a `removed` block (Terraform 1.7 or later). Terraform then forgets the scorecard and does not delete it in Port:
 
-3. Remove the old scorecard from the Terraform state. This step does not delete the scorecard in Port:
-
-   ```shell
-   terraform state rm port_scorecard.readiness
+   ```hcl
+   removed {
+     from = port_scorecard.readiness
+     lifecycle {
+       destroy = false
+     }
+   }
    ```
+
+   With an earlier Terraform version, remove the `port_scorecard` block and run `terraform state rm port_scorecard.readiness` before the next step.
+
+3. Run `terraform plan` and read the plan before you apply. The plan must show `port_scorecard.readiness will no longer be managed by Terraform, but will not be destroyed` and `port_scorecard_group.readiness will be created`.
+
+   !> **WARNING:** If the plan shows `port_scorecard.readiness will be destroyed`, do not apply. Terraform deletes the scorecard in Port before the group can convert it. The group create then fails with `Scorecard with identifier ... was not found`, and the rule results of the scorecard are lost.
 
 4. Run `terraform apply`.
 
-5. Run `terraform plan`. The plan must show no changes.
-
-!> **WARNING:** Do not keep the old `port_scorecard` in the state after the conversion. If Terraform destroys it, Port deletes the scorecard and its rule results.
+5. Run `terraform plan`. The plan must show no changes. You can then delete the `removed` block.
 
 Do not create the group without `convert_from_scorecard` when the standalone scorecard already exists. The regular create API does not keep the rule results of the existing scorecard.
 

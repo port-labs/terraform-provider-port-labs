@@ -1,4 +1,5 @@
 terraform {
+  required_version = ">= 1.7"
   required_providers {
     port = {
       source  = "port-labs/port-labs"
@@ -47,14 +48,22 @@ resource "port_blueprint" "database" {
 #   rules = [...]
 # }
 #
-# Step 2: remove the port_scorecard block above and remove it from the state
-# without deleting it in Port:
-#
-#   terraform state rm port_scorecard.readiness
-#
-# Step 3: add the scorecard group below and run terraform apply. Port keeps the
-# identifier and rule results of "production-readiness" and creates the scorecard
-# for the database blueprint as "examples-sc-migration-db_production-readiness".
+# Step 2: replace the port_scorecard block with this removed block. Terraform
+# forgets the scorecard without deleting it in Port. Without it, Terraform
+# deletes the scorecard before the group can convert it.
+removed {
+  from = port_scorecard.readiness
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Step 3: add the scorecard group below and run terraform plan. The plan must
+# show "port_scorecard.readiness will no longer be managed by Terraform", and
+# not "port_scorecard.readiness will be destroyed". Then run terraform apply.
+# Port keeps the identifier and rule results of "production-readiness" and
+# creates the scorecard for the database blueprint as
+# "examples-sc-migration-db_production-readiness".
 resource "port_scorecard_group" "readiness" {
   identifier             = "production-readiness"
   title                  = "Production Readiness"

@@ -24,62 +24,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # create_release:
-  #   name: Create GitHub release
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 10
-  #   steps:
-  #     - name: Generate a token
-  #       id: generate-token
-  #       uses: actions/create-github-app-token@v3
-  #       with:
-  #         client-id: ${{ vars.TERRAFORM_RELEASER_APP_CLIENT_ID }}
-  #         private-key: ${{ secrets.TERRAFORM_RELEASER_APP_PEM }}
-  #         repositories: ${{ github.repository }},port-labs/pulumi-port
-  #
-  #     - name: Checkout
-  #       uses: actions/checkout@v4
-  #       with:
-  #         fetch-depth: 0
-  #
-  #     - name: Normalize version
-  #       id: normalize
-  #       env:
-  #         RAW_VERSION: ${{ inputs.version }}
-  #       run: |
-  #         set -euo pipefail
-  #         VERSION="${RAW_VERSION#v}"
-  #         if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  #           echo "::error::Version must be X.Y.Z or vX.Y.Z, got: ${RAW_VERSION}"
-  #           exit 1
-  #         fi
-  #         VERSION="v${VERSION}"
-  #         echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-  #         echo "Using version ${VERSION}"
-  #
-  #     - name: Fail if tag already exists
-  #       env:
-  #         GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-  #         VERSION: ${{ steps.normalize.outputs.version }}
-  #       run: |
-  #         set -euo pipefail
-  #         if gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${VERSION}" --silent >/dev/null 2>&1; then
-  #           echo "::error::Tag ${VERSION} already exists in ${GITHUB_REPOSITORY}"
-  #           exit 1
-  #         fi
-  #
-  #     - name: Create GitHub release
-  #       env:
-  #         # PAT so the new tag can trigger cd.yml; GITHUB_TOKEN events do not.
-  #         GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-  #         VERSION: ${{ steps.normalize.outputs.version }}
-  #       run: |
-  #         set -euo pipefail
-  #         gh release create "$VERSION" \
-  #           --generate-notes \
-  #           --title "$VERSION"
-  #         echo "Created GitHub release ${VERSION}"
-  #         gh release view "$VERSION" --json url --jq .url
+  create_release:
+    name: Create GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.TERRAFORM_RELEASER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TERRAFORM_RELEASER_APP_PEM }}
+          repositories: ${{ github.repository }},port-labs/pulumi-port
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Normalize version
+        id: normalize
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="${RAW_VERSION#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must be X.Y.Z or vX.Y.Z, got: ${RAW_VERSION}"
+            exit 1
+          fi
+          VERSION="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Using version ${VERSION}"
+
+      # - name: Fail if tag already exists
+      #   env:
+      #     GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+      #     VERSION: ${{ steps.normalize.outputs.version }}
+      #   run: |
+      #     set -euo pipefail
+      #     if gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${VERSION}" --silent >/dev/null 2>&1; then
+      #       echo "::error::Tag ${VERSION} already exists in ${GITHUB_REPOSITORY}"
+      #       exit 1
+      #     fi
+      #
+      # - name: Create GitHub release
+      #   env:
+      #     # PAT so the new tag can trigger cd.yml; GITHUB_TOKEN events do not.
+      #     GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+      #     VERSION: ${{ steps.normalize.outputs.version }}
+      #   run: |
+      #     set -euo pipefail
+      #     gh release create "$VERSION" \
+      #       --generate-notes \
+      #       --title "$VERSION"
+      #     echo "Created GitHub release ${VERSION}"
+      #     gh release view "$VERSION" --json url --jq .url
 
   pulumi:
     name: pulumi-port create-release

@@ -83,12 +83,12 @@ jobs:
 
   pulumi:
     name: pulumi-port create-release
-    # needs: create_release
+    needs: create_release
     uses: port-labs/pulumi-port/.github/workflows/create-release.yaml@dlvhdr/revert-ci-changes
     with:
       version: ${{ inputs.version }}
       port_run_id: ${{ inputs.port_run_id }}
     secrets:
-      PORT_MACHINE_USER_GITHUB_TOKEN: ${{ secrets.PORT_MACHINE_USER_GITHUB_TOKEN }}
+      PORT_MACHINE_USER_GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
     permissions:
       contents: write

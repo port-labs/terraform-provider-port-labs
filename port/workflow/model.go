@@ -37,8 +37,15 @@ type WorkflowNodeModel struct {
 	AI                *AIModel                `tfsdk:"ai"`
 	AIAgent           *AIAgentModel           `tfsdk:"ai_agent"`
 	ExecuteWorkflow   *ExecuteWorkflowModel   `tfsdk:"execute_workflow"`
+	Summary           *SummaryModel           `tfsdk:"summary"`
 	Condition         *ConditionModel         `tfsdk:"condition"`
 	Input             *InputModel             `tfsdk:"input"`
+}
+
+type SummaryModel struct {
+	Summary        types.String `tfsdk:"summary"`
+	OnFailure      types.String `tfsdk:"on_failure"`
+	TimeoutMinutes types.Int64  `tfsdk:"timeout_minutes"`
 }
 
 type SelfServeTriggerModel struct {
@@ -106,7 +113,9 @@ type ScheduleTriggerModel struct {
 }
 
 type WorkflowTriggerModel struct {
-	Published types.Bool `tfsdk:"published"`
+	Published   types.Bool   `tfsdk:"published"`
+	Output      types.Map    `tfsdk:"output"`
+	InputSchema types.String `tfsdk:"input_schema"`
 }
 
 type ExecuteWorkflowModel struct {

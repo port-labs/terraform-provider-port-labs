@@ -130,6 +130,16 @@ func nodeConfigToPortBody(ctx context.Context, n WorkflowNodeModel) (*cli.Workfl
 	case n.WorkflowTrigger != nil:
 		config.Type = consts.WorkflowTrigger
 		config.Published = n.WorkflowTrigger.Published.ValueBoolPointer()
+		output, err := terraformMapToStrings(ctx, n.WorkflowTrigger.Output)
+		if err != nil {
+			return nil, err
+		}
+		config.Output = output
+		inputSchema, err := jsonStringToAny(n.WorkflowTrigger.InputSchema)
+		if err != nil {
+			return nil, err
+		}
+		config.InputSchema = inputSchema
 
 	case n.ExecuteWorkflow != nil:
 		config.Type = consts.ExecuteWorkflow
@@ -160,6 +170,13 @@ func nodeConfigToPortBody(ctx context.Context, n WorkflowNodeModel) (*cli.Workfl
 			return nil, err
 		}
 		config.Payload = payload
+
+	case n.Summary != nil:
+		config.Type = consts.Summary
+		s := n.Summary
+		config.TimeoutMinutes = knownInt64Pointer(s.TimeoutMinutes)
+		config.OnFailure = s.OnFailure.ValueStringPointer()
+		config.Summary = s.Summary.ValueStringPointer()
 
 	case n.Webhook != nil:
 		config.Type = consts.Webhook

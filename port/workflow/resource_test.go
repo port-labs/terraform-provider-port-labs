@@ -754,6 +754,78 @@ func TestAccPortWorkflowNodeTimeout(t *testing.T) {
 	})
 }
 
+func TestAccPortWorkflowSummaryNode(t *testing.T) {
+	blueprintIdentifier := utils.GenID()
+	workflowIdentifier := utils.GenID()
+
+	config := func(summaryAttributes string) string {
+		return testAccCreateBlueprintConfig(blueprintIdentifier) + fmt.Sprintf(`
+	resource "port_workflow" "summary" {
+		identifier = "%s"
+		title      = "Summary node"
+
+		node {
+			identifier = "trigger"
+			event_trigger {
+				type                 = "ENTITY_UPDATED"
+				blueprint_identifier = port_blueprint.microservice.identifier
+			}
+		}
+
+		node {
+			identifier = "report"
+			summary {
+				%s
+			}
+		}
+
+		connections {
+			source_identifier = "trigger"
+			target_identifier = "report"
+		}
+	}`, workflowIdentifier, summaryAttributes)
+	}
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      acctest.ProviderConfig + config(""),
+				ExpectError: regexp.MustCompile("`summary` is required"),
+			},
+			{
+				Config: acctest.ProviderConfig + config(`summary = "## Deployed {{ .outputs.trigger.entity.title }}"`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.summary", "node.1.summary.summary", "## Deployed {{ .outputs.trigger.entity.title }}"),
+					resource.TestCheckResourceAttr("port_workflow.summary", "node.1.summary.on_failure", "continue"),
+					resource.TestCheckResourceAttrSet("port_workflow.summary", "node.1.summary.timeout_minutes"),
+				),
+			},
+			{
+				Config: acctest.ProviderConfig + config(`
+				summary         = "Updated summary"
+				on_failure      = "terminate"
+				timeout_minutes = 120`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.summary", "node.1.summary.summary", "Updated summary"),
+					resource.TestCheckResourceAttr("port_workflow.summary", "node.1.summary.on_failure", "terminate"),
+					resource.TestCheckResourceAttr("port_workflow.summary", "node.1.summary.timeout_minutes", "120"),
+				),
+			},
+			{
+				Config:      acctest.ProviderConfig + config(`summary = "Token: {{ .secrets.my_token }}"`),
+				ExpectError: regexp.MustCompile(`claimable_node_with_secrets`),
+			},
+			{
+				ResourceName:      "port_workflow.summary",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
 func testAccSubWorkflowConfig(childIdentifier, parentIdentifier, published, executeWorkflow string) string {
 	return fmt.Sprintf(`
 	resource "port_workflow" "child" {
@@ -807,6 +879,68 @@ func testAccSubWorkflowConfig(childIdentifier, parentIdentifier, published, exec
 			target_identifier = "call_child"
 		}
 	}`, childIdentifier, published, parentIdentifier, executeWorkflow)
+}
+
+func TestAccPortWorkflowWorkflowTriggerOutputAndInputSchema(t *testing.T) {
+	childIdentifier := utils.GenID()
+	parentIdentifier := utils.GenID()
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,
+					`input_schema = jsonencode({ type = "string" })`, ""),
+				ExpectError: regexp.MustCompile("Invalid input schema"),
+			},
+			{
+				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,
+					`output = { status = ".outputs.notify.response.status" }`, ""),
+				ExpectError: regexp.MustCompile("Invalid Attribute Value Match"),
+			},
+			{
+				// The provider only checks the root; the API compiles the schema and rejects it.
+				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,
+					`input_schema = jsonencode({ type = "object", properties = { name = { type = "nope" } } })`, ""),
+				ExpectError: regexp.MustCompile(`workflow\s+trigger\s+\\"called\\"\s+is\s+not\s+a\s+valid\s+JSON\s+Schema`),
+			},
+			{
+				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,
+					`input_schema = jsonencode({ type = "object", properties = { name = { type = "string" } }, required = ["name"] })
+					output       = { response_status = ".outputs.notify.response.status" }`,
+					`input = jsonencode({ name = "{{ .run.id }}" })`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.child", "node.0.workflow_trigger.input_schema",
+						`{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"}`),
+					resource.TestCheckResourceAttr("port_workflow.child", "node.0.workflow_trigger.output.%", "1"),
+					resource.TestCheckResourceAttr("port_workflow.child", "node.0.workflow_trigger.output.response_status",
+						".outputs.notify.response.status"),
+				),
+			},
+			{
+				ResourceName:      "port_workflow.child",
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateId:     childIdentifier,
+			},
+			{
+				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier,
+					`input_schema = jsonencode({ type = "object" })`, ""),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.child", "node.0.workflow_trigger.input_schema", `{"type":"object"}`),
+					resource.TestCheckNoResourceAttr("port_workflow.child", "node.0.workflow_trigger.output.%"),
+				),
+			},
+			{
+				Config: acctest.ProviderConfig + testAccSubWorkflowConfig(childIdentifier, parentIdentifier, "", ""),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckNoResourceAttr("port_workflow.child", "node.0.workflow_trigger.input_schema"),
+					resource.TestCheckNoResourceAttr("port_workflow.child", "node.0.workflow_trigger.output.%"),
+				),
+			},
+		},
+	})
 }
 
 func TestAccPortWorkflowExecuteWorkflow(t *testing.T) {

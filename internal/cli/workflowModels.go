@@ -38,6 +38,11 @@ type WorkflowNodeConfig struct {
 	// SCHEDULE_TRIGGER
 	Cron *string `json:"cron,omitempty"`
 
+	// WORKFLOW_TRIGGER. A nil InputSchema omits the key, which the API treats
+	// like `null`: the input sent by an EXECUTE_WORKFLOW node is not validated.
+	Output      map[string]string `json:"output,omitempty"`
+	InputSchema any               `json:"inputSchema,omitempty"`
+
 	// SELF_SERVE_TRIGGER
 	ActionCardButtonText    *string                  `json:"actionCardButtonText,omitempty"`
 	ExecuteActionButtonText *string                  `json:"executeActionButtonText,omitempty"`
@@ -95,6 +100,9 @@ type WorkflowNodeConfig struct {
 	TriggerIdentifier  *string `json:"triggerIdentifier,omitempty"`
 	Input              any     `json:"input,omitempty"`
 	Wait               *bool   `json:"wait,omitempty"`
+
+	// SUMMARY
+	Summary *string `json:"summary,omitempty"`
 
 	// Shared by most invocation node types.
 	OnFailure *string `json:"onFailure,omitempty"`
@@ -180,8 +188,10 @@ type WorkflowDataset struct {
 }
 
 type WorkflowDatasetRule struct {
-	Blueprint  *string               `json:"blueprint,omitempty"`
-	Property   *string               `json:"property,omitempty"`
+	Blueprint *string `json:"blueprint,omitempty"`
+	// Property is a property identifier (string), or an object for contextual
+	// ({context, property}) and path ({path, fromBlueprint}) rules.
+	Property   any                   `json:"property,omitempty"`
 	Relation   *string               `json:"relation,omitempty"`
 	Direction  *string               `json:"direction,omitempty"`
 	Operator   string                `json:"operator,omitempty"`

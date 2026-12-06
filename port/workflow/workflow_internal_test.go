@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/defaults"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -32,6 +33,44 @@ func TestWorkflowSchemaIsValid(t *testing.T) {
 
 	diags := resp.Schema.ValidateImplementation(ctx)
 	require.False(t, diags.HasError(), diags.Errors())
+}
+
+func TestOnFailureSchemaDefaults(t *testing.T) {
+	cases := map[string]struct {
+		block    schema.Block
+		expected string
+	}{
+		"summary":            {summaryBlock(), "continue"},
+		"kafka":              {kafkaBlock(), "terminate"},
+		"webhook":            {webhookBlock(), "terminate"},
+		"integration_action": {integrationActionBlock(), "terminate"},
+		"upsert_entity":      {upsertEntityBlock(), "terminate"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			nested, ok := tc.block.(schema.SingleNestedBlock)
+			require.True(t, ok)
+			onFailure, ok := nested.Attributes["on_failure"].(schema.StringAttribute)
+			require.True(t, ok)
+			require.NotNil(t, onFailure.Default)
+
+			resp := &defaults.StringResponse{}
+			onFailure.Default.DefaultString(context.Background(), defaults.StringRequest{}, resp)
+			assert.Equal(t, tc.expected, resp.PlanValue.ValueString())
+		})
+	}
+}
+
+// execute_workflow's on_failure must stay without a schema default: it can only be
+// set when wait is true, so a default would be rejected for wait = false.
+func TestExecuteWorkflowOnFailureHasNoSchemaDefault(t *testing.T) {
+	nested, ok := executeWorkflowBlock().(schema.SingleNestedBlock)
+	require.True(t, ok)
+	onFailure, ok := nested.Attributes["on_failure"].(schema.StringAttribute)
+	require.True(t, ok)
+	assert.Nil(t, onFailure.Default)
+	assert.False(t, onFailure.Computed)
 }
 
 func strPtr(s string) *string { return &s }
@@ -553,8 +592,8 @@ func TestUserInputDatasetRoundTrip(t *testing.T) {
 				Dataset: &cli.WorkflowDataset{
 					Combinator: "and",
 					Rules: []cli.WorkflowDatasetRule{
-						{Property: strPtr("tier"), Operator: "=", Value: map[string]any{"jqQuery": ".form.tier"}},
-						{Property: strPtr("archived"), Operator: "=", Value: false},
+						{Property: "tier", Operator: "=", Value: map[string]any{"jqQuery": ".form.tier"}},
+						{Property: "archived", Operator: "=", Value: false},
 					},
 				},
 			},
@@ -579,13 +618,13 @@ func TestUserInputDatasetRelationRuleRoundTrip(t *testing.T) {
 				Dataset: &cli.WorkflowDataset{
 					Combinator: "and",
 					Rules: []cli.WorkflowDatasetRule{
-						{Property: strPtr("language"), Operator: "isNotEmpty"},
+						{Property: "language", Operator: "isNotEmpty"},
 						{Relation: strPtr("service"), Direction: strPtr("upstream"), Operator: "isNotEmpty"},
 						{
 							Combinator: strPtr("or"),
 							Rules: []cli.WorkflowDatasetRule{
 								{Relation: strPtr("team"), Operator: "isNotEmpty"},
-								{Property: strPtr("archived"), Operator: "=", Value: false},
+								{Property: "archived", Operator: "=", Value: false},
 							},
 						},
 					},
@@ -598,7 +637,7 @@ func TestUserInputDatasetRelationRuleRoundTrip(t *testing.T) {
 	require.NotNil(t, dataset)
 	require.Len(t, dataset.Rules, 3)
 
-	assert.Equal(t, strPtr("language"), dataset.Rules[0].Property)
+	assert.Equal(t, "language", dataset.Rules[0].Property)
 	assert.Nil(t, dataset.Rules[0].Relation)
 
 	assert.Equal(t, strPtr("service"), dataset.Rules[1].Relation)
@@ -851,6 +890,10 @@ func TestValidateNodeRequiredAttributes(t *testing.T) {
 		},
 		"upsert_entity without blueprint": {
 			node:    WorkflowNodeModel{Identifier: types.StringValue("upsert"), UpsertEntity: &UpsertEntityModel{}},
+			summary: "Missing required attribute",
+		},
+		"summary without summary body": {
+			node:    WorkflowNodeModel{Identifier: types.StringValue("run_summary"), Summary: &SummaryModel{}},
 			summary: "Missing required attribute",
 		},
 		"ai without user_prompt": {
@@ -1492,6 +1535,12 @@ func TestEveryNodeTypeSerializesItsConfigType(t *testing.T) {
 		}, consts.ScheduleTrigger},
 		"workflow_trigger": {"workflow_trigger", workflowTriggerNode("n"), consts.WorkflowTrigger},
 		"execute_workflow": {"execute_workflow", executeWorkflowNode("n"), consts.ExecuteWorkflow},
+		"summary": {"summary", WorkflowNodeModel{
+			Identifier: types.StringValue("n"),
+			Summary: &SummaryModel{
+				Summary: types.StringValue("## Done"),
+			},
+		}, consts.Summary},
 		"kafka": {"kafka", WorkflowNodeModel{
 			Identifier: types.StringValue("n"),
 			Kafka:      &KafkaModel{Payload: types.StringValue(`{"event":"tick"}`)},
@@ -2187,13 +2236,13 @@ func TestCronValidator(t *testing.T) {
 	}
 }
 
-func TestOutputSchemaValidator(t *testing.T) {
-	assert.Empty(t, errorSummaries(runStringValidator(outputSchemaValidator(),
+func TestObjectSchemaValidator(t *testing.T) {
+	assert.Empty(t, errorSummaries(runStringValidator(objectSchemaValidator("output schema"),
 		`{"type":"object","properties":{"summary":{"type":"string"}}}`)))
 
 	invalid := []string{`{"type":"string"}`, `[]`, `{"properties":{}}`, `not json`}
 	for _, value := range invalid {
-		assert.NotEmpty(t, errorSummaries(runStringValidator(outputSchemaValidator(), value)), value)
+		assert.NotEmpty(t, errorSummaries(runStringValidator(objectSchemaValidator("output schema"), value)), value)
 	}
 }
 
@@ -2468,6 +2517,11 @@ func nodeTimeoutCases() []nodeTimeoutCase {
 				return WorkflowNodeModel{UpsertEntity: &UpsertEntityModel{TimeoutMinutes: v}}
 			},
 			func(n WorkflowNodeModel) types.Int64 { return n.UpsertEntity.TimeoutMinutes }},
+		{"summary", consts.Summary, true,
+			func(v types.Int64) WorkflowNodeModel {
+				return WorkflowNodeModel{Summary: &SummaryModel{Summary: types.StringValue("## Done"), TimeoutMinutes: v}}
+			},
+			func(n WorkflowNodeModel) types.Int64 { return n.Summary.TimeoutMinutes }},
 		{"ai", consts.AI, true,
 			func(v types.Int64) WorkflowNodeModel { return WorkflowNodeModel{AI: &AIModel{TimeoutMinutes: v}} },
 			func(n WorkflowNodeModel) types.Int64 { return n.AI.TimeoutMinutes }},
@@ -2601,14 +2655,43 @@ func TestWorkflowTriggerAloneSatisfiesTriggerPresence(t *testing.T) {
 func TestWorkflowTriggerToPortBody(t *testing.T) {
 	ctx := context.Background()
 
-	config, err := nodeConfigToPortBody(ctx, WorkflowNodeModel{
-		WorkflowTrigger: &WorkflowTriggerModel{Published: types.BoolValue(false)},
-	})
-	require.NoError(t, err)
+	tests := map[string]struct {
+		model WorkflowTriggerModel
+		want  string
+	}{
+		"omits input schema when unset": {
+			model: WorkflowTriggerModel{Published: types.BoolValue(false), InputSchema: types.StringNull()},
+			want:  `{"type":"WORKFLOW_TRIGGER","published":false}`,
+		},
+		"sends input schema as an object": {
+			model: WorkflowTriggerModel{
+				Published:   types.BoolValue(true),
+				InputSchema: types.StringValue(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}`),
+			},
+			want: `{"type":"WORKFLOW_TRIGGER","published":true,
+				"inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}}`,
+		},
+		"sends output expressions": {
+			model: WorkflowTriggerModel{
+				Published: types.BoolValue(true),
+				Output: types.MapValueMust(types.StringType, map[string]attr.Value{
+					"url": types.StringValue(".outputs.deploy.response.url"),
+				}),
+			},
+			want: `{"type":"WORKFLOW_TRIGGER","published":true,"output":{"url":".outputs.deploy.response.url"}}`,
+		},
+	}
 
-	raw, err := json.Marshal(config)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"type":"WORKFLOW_TRIGGER","published":false}`, string(raw))
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			config, err := nodeConfigToPortBody(ctx, WorkflowNodeModel{WorkflowTrigger: &test.model})
+			require.NoError(t, err)
+
+			raw, err := json.Marshal(config)
+			require.NoError(t, err)
+			assert.JSONEq(t, test.want, string(raw))
+		})
+	}
 }
 
 func TestExecuteWorkflowToPortBody(t *testing.T) {
@@ -2694,6 +2777,33 @@ func TestRefreshWorkflowTriggerAndExecuteWorkflow(t *testing.T) {
 		assert.Equal(t, types.BoolValue(false), node.WorkflowTrigger.Published)
 	})
 
+	t.Run("workflow trigger reads output", func(t *testing.T) {
+		node := refresh(t, cli.WorkflowNodeConfig{Type: consts.WorkflowTrigger, Output: map[string]string{}})
+		assert.True(t, node.WorkflowTrigger.Output.IsNull(), "the API's default empty output stays null")
+
+		node = refresh(t, cli.WorkflowNodeConfig{
+			Type:   consts.WorkflowTrigger,
+			Output: map[string]string{"url": ".outputs.deploy.response.url"},
+		})
+		assert.Equal(t, types.MapValueMust(types.StringType, map[string]attr.Value{
+			"url": types.StringValue(".outputs.deploy.response.url"),
+		}), node.WorkflowTrigger.Output)
+	})
+
+	t.Run("workflow trigger reads input schema", func(t *testing.T) {
+		node := refresh(t, cli.WorkflowNodeConfig{Type: consts.WorkflowTrigger})
+		assert.True(t, node.WorkflowTrigger.InputSchema.IsNull(), "a missing input schema stays null")
+
+		node = refresh(t, cli.WorkflowNodeConfig{
+			Type: consts.WorkflowTrigger,
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []any{"name"},
+			},
+		})
+		assert.Equal(t, types.StringValue(`{"required":["name"],"type":"object"}`), node.WorkflowTrigger.InputSchema)
+	})
+
 	t.Run("execute workflow reads every field", func(t *testing.T) {
 		node := refresh(t, cli.WorkflowNodeConfig{
 			Type:               consts.ExecuteWorkflow,
@@ -2725,4 +2835,64 @@ func TestRefreshWorkflowTriggerAndExecuteWorkflow(t *testing.T) {
 		assert.Equal(t, types.BoolValue(true), node.ExecuteWorkflow.Wait)
 		assert.True(t, node.ExecuteWorkflow.OnFailure.IsNull())
 	})
+}
+
+func TestUserInputDatasetObjectPropertyRoundTrip(t *testing.T) {
+	contextual := map[string]any{"context": "user", "property": "port_role"}
+	path := map[string]any{"path": []any{"team_memberships", "team"}, "fromBlueprint": "person"}
+	userValue := map[string]any{"context": "user", "property": "$identifier"}
+
+	result := selfServeTriggerRoundTrip(t, &cli.WorkflowUserInputs{
+		Properties: map[string]cli.WorkflowInputProperty{
+			"team": {
+				Type:      "string",
+				Format:    strPtr("entity"),
+				Blueprint: strPtr("team"),
+				Dataset: &cli.WorkflowDataset{
+					Combinator: "and",
+					Rules: []cli.WorkflowDatasetRule{
+						{Property: contextual, Operator: "=", Value: "Admin"},
+						{Property: path, Operator: "matchAny", Value: userValue},
+					},
+				},
+			},
+		},
+	})
+
+	dataset := result.Properties["team"].Dataset
+	require.NotNil(t, dataset)
+	require.Len(t, dataset.Rules, 2)
+	assert.Equal(t, contextual, dataset.Rules[0].Property)
+	assert.Equal(t, path, dataset.Rules[1].Property)
+	assert.Equal(t, userValue, dataset.Rules[1].Value)
+}
+
+func TestDatasetPropertyJsonDoesNotDriftOnHTMLCharacters(t *testing.T) {
+	prior := &DatasetModel{
+		Combinator: types.StringValue("and"),
+		Rules: []DatasetRuleModel{{
+			PropertyJson: types.StringValue(`{"context":"user","property":"a\u0026b\u003cc\u003e"}`),
+			Operator:     types.StringValue("="),
+		}},
+	}
+	fromApi := &cli.WorkflowDataset{
+		Combinator: "and",
+		Rules: []cli.WorkflowDatasetRule{{
+			Property: map[string]any{"context": "user", "property": "a&b<c>"},
+			Operator: "=",
+		}},
+	}
+
+	for _, escapeHTML := range []bool{true, false} {
+		state, err := datasetToState(fromApi, prior, escapeHTML)
+		require.NoError(t, err)
+		assert.Equal(t, prior.Rules[0].PropertyJson, state.Rules[0].PropertyJson, "escapeHTML=%v", escapeHTML)
+	}
+}
+
+func TestDatasetRulePropertyJsonMustBeAnObject(t *testing.T) {
+	for _, invalid := range []string{`["a"]`, `"a"`, `{`, `null`} {
+		_, err := datasetRuleToBody(DatasetRuleModel{PropertyJson: types.StringValue(invalid), Operator: types.StringValue("=")})
+		assert.Error(t, err, invalid)
+	}
 }

@@ -98,7 +98,11 @@ func (r *WorkflowResource) nodeToModel(ctx context.Context, apiNode cli.Workflow
 			configured := prior.SelfServeTrigger != nil &&
 				prior.SelfServeTrigger.UserInputs != nil &&
 				prior.SelfServeTrigger.UserInputs.UserProperties != nil
-			userInputs, err := r.userInputsToModel(ctx, config.UserInputs, configured)
+			var priorProps *UserPropertiesModel
+			if configured {
+				priorProps = prior.SelfServeTrigger.UserInputs.UserProperties
+			}
+			userInputs, err := r.userInputsToModel(ctx, config.UserInputs, configured, priorProps)
 			if err != nil {
 				return node, err
 			}
@@ -147,8 +151,18 @@ func (r *WorkflowResource) nodeToModel(ctx context.Context, apiNode cli.Workflow
 		}
 
 	case consts.WorkflowTrigger:
+		inputSchema, err := anyToJSONString(config.InputSchema, r.portClient.JSONEscapeHTML)
+		if err != nil {
+			return node, err
+		}
+		var priorOutput types.Map
+		if prior.WorkflowTrigger != nil {
+			priorOutput = prior.WorkflowTrigger.Output
+		}
 		node.WorkflowTrigger = &WorkflowTriggerModel{
-			Published: boolOrTrue(config.Published),
+			Published:   boolOrTrue(config.Published),
+			Output:      stringsToMap(ctx, config.Output, priorOutput),
+			InputSchema: inputSchema,
 		}
 
 	case consts.ExecuteWorkflow:
@@ -177,6 +191,13 @@ func (r *WorkflowResource) nodeToModel(ctx context.Context, apiNode cli.Workflow
 		node.Kafka = &KafkaModel{
 			TimeoutMinutes: types.Int64PointerValue(config.TimeoutMinutes),
 			Payload:        payload,
+			OnFailure:      flex.GoStringToFramework(config.OnFailure),
+		}
+
+	case consts.Summary:
+		node.Summary = &SummaryModel{
+			TimeoutMinutes: types.Int64PointerValue(config.TimeoutMinutes),
+			Summary:        flex.GoStringToFramework(config.Summary),
 			OnFailure:      flex.GoStringToFramework(config.OnFailure),
 		}
 
@@ -295,7 +316,11 @@ func (r *WorkflowResource) nodeToModel(ctx context.Context, apiNode cli.Workflow
 			configured := prior.Input != nil &&
 				prior.Input.UserInputs != nil &&
 				prior.Input.UserInputs.UserProperties != nil
-			userInputs, err := r.userInputsToModel(ctx, config.UserInputs, configured)
+			var priorProps *UserPropertiesModel
+			if configured {
+				priorProps = prior.Input.UserInputs.UserProperties
+			}
+			userInputs, err := r.userInputsToModel(ctx, config.UserInputs, configured, priorProps)
 			if err != nil {
 				return node, err
 			}
@@ -357,8 +382,8 @@ type userInputsModel struct {
 	Validations     []InputValidationModel
 }
 
-func (r *WorkflowResource) userInputsToModel(ctx context.Context, userInputs *cli.WorkflowUserInputs, configured bool) (*userInputsModel, error) {
-	userProperties, err := r.userPropertiesToState(ctx, userInputs, configured)
+func (r *WorkflowResource) userInputsToModel(ctx context.Context, userInputs *cli.WorkflowUserInputs, configured bool, prior *UserPropertiesModel) (*userInputsModel, error) {
+	userProperties, err := r.userPropertiesToState(ctx, userInputs, configured, prior)
 	if err != nil {
 		return nil, err
 	}

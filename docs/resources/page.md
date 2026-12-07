@@ -454,6 +454,51 @@ description: |-
   }
   
   
+  Number chart with duration formatting
+  entities-number-chart widgets support displayFormatting set to duration to show numeric property values as a human-readable duration. Set durationSourceUnit to the time unit stored in the selected property (milliseconds, seconds, minutes, hours, or days). Port rejects duration formatting when durationSourceUnit is omitted.
+  
+  
+  resource "port_page" "lead_time_dashboard_page" {
+    identifier = "lead_time_dashboard_page"
+    title      = "Lead time"
+    icon       = "Clock"
+    type       = "dashboard"
+    widgets = [
+      jsonencode(
+        {
+          "id" = "dashboardWidget",
+          "layout" = [
+            {
+              "height" = 200,
+              "columns" = [
+                {
+                  "id"   = "leadTimeChart",
+                  "size" = 12
+                }
+              ]
+            }
+          ],
+          "type" = "dashboard-widget",
+          "widgets" = [
+            {
+              "id"                  = "leadTimeChart",
+              "type"                = "entities-number-chart",
+              "title"               = "Lead time",
+              "blueprint"           = port_blueprint.microservice.identifier,
+              "chartType"           = "displaySingleProperty",
+              "entity"              = port_entity.example_microservice.identifier,
+              "property"            = "lead_time_seconds",
+              "unit"                = "none",
+              "displayFormatting"   = "duration",
+              "durationSourceUnit"  = "seconds"
+            }
+          ]
+        }
+      )
+    ]
+  }
+  
+  
   Home Page
   
   
@@ -991,6 +1036,54 @@ resource "port_page" "microservice_dashboard_page" {
 
 ```
 
+### Number chart with duration formatting
+
+`entities-number-chart` widgets support `displayFormatting` set to `duration` to show numeric property values as a human-readable duration. Set `durationSourceUnit` to the time unit stored in the selected property (`milliseconds`, `seconds`, `minutes`, `hours`, or `days`). Port rejects duration formatting when `durationSourceUnit` is omitted.
+
+```hcl
+
+resource "port_page" "lead_time_dashboard_page" {
+  identifier = "lead_time_dashboard_page"
+  title      = "Lead time"
+  icon       = "Clock"
+  type       = "dashboard"
+  widgets = [
+    jsonencode(
+      {
+        "id" = "dashboardWidget",
+        "layout" = [
+          {
+            "height" = 200,
+            "columns" = [
+              {
+                "id"   = "leadTimeChart",
+                "size" = 12
+              }
+            ]
+          }
+        ],
+        "type" = "dashboard-widget",
+        "widgets" = [
+          {
+            "id"                  = "leadTimeChart",
+            "type"                = "entities-number-chart",
+            "title"               = "Lead time",
+            "blueprint"           = port_blueprint.microservice.identifier,
+            "chartType"           = "displaySingleProperty",
+            "entity"              = port_entity.example_microservice.identifier,
+            "property"            = "lead_time_seconds",
+            "unit"                = "none",
+            "displayFormatting"   = "duration",
+            "durationSourceUnit"  = "seconds"
+          }
+        ]
+      }
+    )
+  ]
+}
+
+```
+
 ### Home Page
 
 ```hcl
@@ -1075,7 +1168,7 @@ terraform import port_page.home_page "\$home"
 - `page_filters` (List of String) The page filters. Each filter is a JSON object with 'identifier' (string), 'title' (string), and 'query' (object with 'combinator' and 'rules' array). The rules array can contain any filter type.
 - `parent` (String) The identifier of the folder in which the page is in, default is the root of the sidebar
 - `title` (String) The title of the page
-- `widgets` (List of String) The widgets of the page
+- `widgets` (List of String) The widgets of the page. Each element is a JSON-encoded widget object. For `entities-number-chart` widgets, set `displayFormatting` to `duration` to format the value as a human-readable duration; when using duration formatting, `durationSourceUnit` is required and must be one of `milliseconds`, `seconds`, `minutes`, `hours`, or `days` (the time unit of the selected property).
 
 ### Read-Only
 

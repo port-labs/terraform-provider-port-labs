@@ -23,6 +23,11 @@ resource "port_blueprint" "microservice" {
         }
       }
     }
+    number_props = {
+      lead_time_seconds = {
+        type = "number"
+      }
+    }
   }
 }
 
@@ -34,6 +39,9 @@ resource "port_entity" "example_microservice" {
     string_props = {
       url    = "https://example.com"
       author = "default"
+    }
+    number_props = {
+      lead_time_seconds = 3600
     }
   }
 }
@@ -71,6 +79,46 @@ resource "port_page" "microservice_dashboard_page" {
               "rules" : [
               ]
             }
+          }
+        ],
+      }
+    )
+  ]
+}
+
+resource "port_page" "lead_time_dashboard_page" {
+  identifier = "lead_time_dashboard_page"
+  title      = "Lead time"
+  icon       = "Clock"
+  type       = "dashboard"
+  widgets = [
+    jsonencode(
+      {
+        "id" = "leadTimeDashboardWidget",
+        "layout" = [
+          {
+            "height" = 200,
+            "columns" = [
+              {
+                "id"   = "leadTimeChart",
+                "size" = 12
+              }
+            ]
+          }
+        ],
+        "type" = "dashboard-widget",
+        "widgets" = [
+          {
+            "id"                 = "leadTimeChart",
+            "type"               = "entities-number-chart",
+            "title"              = "Lead time",
+            "blueprint"          = port_blueprint.microservice.identifier,
+            "chartType"          = "displaySingleProperty",
+            "entity"             = port_entity.example_microservice.identifier,
+            "property"           = "lead_time_seconds",
+            "unit"               = "none",
+            "displayFormatting"  = "duration",
+            "durationSourceUnit" = "seconds"
           }
         ],
       }

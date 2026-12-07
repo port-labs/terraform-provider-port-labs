@@ -58,9 +58,9 @@ func PageSchema() map[string]schema.Attribute {
 			Optional:    true,
 		},
 		"widgets": schema.ListAttribute{
-			Description: "The widgets of the page",
-			Optional:    true,
-			ElementType: types.StringType,
+			MarkdownDescription: "The widgets of the page. Each element is a JSON-encoded widget object. For `entities-number-chart` widgets, set `displayFormatting` to `duration` to format the value as a human-readable duration; when using duration formatting, `durationSourceUnit` is required and must be one of `milliseconds`, `seconds`, `minutes`, `hours`, or `days` (the time unit of the selected property).",
+			Optional:            true,
+			ElementType:         types.StringType,
 		},
 		"page_filters": schema.ListAttribute{
 			Description: "The page filters. Each filter is a JSON object with 'identifier' (string), 'title' (string), and 'query' (object with 'combinator' and 'rules' array). The rules array can contain any filter type.",
@@ -590,6 +590,54 @@ resource "port_page" "microservice_dashboard_page" {
             "id" : "microserviceGuide"
           }
         ],
+      }
+    )
+  ]
+}
+
+` + "```" + `
+
+### Number chart with duration formatting
+
+` + "`entities-number-chart`" + ` widgets support ` + "`displayFormatting`" + ` set to ` + "`duration`" + ` to show numeric property values as a human-readable duration. Set ` + "`durationSourceUnit`" + ` to the time unit stored in the selected property (` + "`milliseconds`" + `, ` + "`seconds`" + `, ` + "`minutes`" + `, ` + "`hours`" + `, or ` + "`days`" + `). Port rejects duration formatting when ` + "`durationSourceUnit`" + ` is omitted.
+
+` + "```hcl" + `
+
+resource "port_page" "lead_time_dashboard_page" {
+  identifier = "lead_time_dashboard_page"
+  title      = "Lead time"
+  icon       = "Clock"
+  type       = "dashboard"
+  widgets = [
+    jsonencode(
+      {
+        "id" = "dashboardWidget",
+        "layout" = [
+          {
+            "height" = 200,
+            "columns" = [
+              {
+                "id"   = "leadTimeChart",
+                "size" = 12
+              }
+            ]
+          }
+        ],
+        "type" = "dashboard-widget",
+        "widgets" = [
+          {
+            "id"                  = "leadTimeChart",
+            "type"                = "entities-number-chart",
+            "title"               = "Lead time",
+            "blueprint"           = port_blueprint.microservice.identifier,
+            "chartType"           = "displaySingleProperty",
+            "entity"              = port_entity.example_microservice.identifier,
+            "property"            = "lead_time_seconds",
+            "unit"                = "none",
+            "displayFormatting"   = "duration",
+            "durationSourceUnit"  = "seconds"
+          }
+        ]
       }
     )
   ]

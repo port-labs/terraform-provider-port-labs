@@ -80,7 +80,7 @@ func TestAccPortScorecardGroupSharedRules(t *testing.T) {
 	}`, groupIdentifier, testAccHasAuthorRuleHCL())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -138,7 +138,7 @@ func TestAccPortScorecardGroupSharedRulesMultipleBlueprints(t *testing.T) {
 	}`, groupIdentifier, testAccHasAuthorRuleHCL())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -176,7 +176,7 @@ func TestAccPortScorecardGroupPerBlueprint(t *testing.T) {
 	}`, groupIdentifier, testAccHasAuthorRuleHCL())
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -250,7 +250,7 @@ func TestAccPortScorecardGroupPerBlueprintMultiple(t *testing.T) {
 	}`, groupIdentifier)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -379,7 +379,7 @@ func TestAccPortScorecardGroupPropertiesAndRelations(t *testing.T) {
 
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckScorecardGroups(t)
+			acctest.TestAccPreCheck(t)
 			testAccExtendScorecardBlueprint(t, scorecardPropKey, scorecardRelationKey)
 		},
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
@@ -449,7 +449,7 @@ func TestAccPortScorecardGroupRulePropertiesAndRelations(t *testing.T) {
 
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckScorecardGroups(t)
+			acctest.TestAccPreCheck(t)
 			testAccExtendRuleBlueprint(t, rulePropKey, ruleRelationKey)
 		},
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
@@ -536,7 +536,7 @@ func TestAccPortScorecardGroupConvertFromScorecard(t *testing.T) {
 	)
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -568,7 +568,7 @@ func TestAccPortScorecardGroupDisbandOnShrink(t *testing.T) {
 	remainingScorecardIDs := []string{groupIdentifier, svcIdentifier + "_" + groupIdentifier}
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.TestAccPreCheckScorecardGroups(t) },
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{

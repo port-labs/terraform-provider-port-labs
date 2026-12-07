@@ -9,7 +9,7 @@ description: |-
 
 This guide shows how to convert a standalone scorecard that you manage with `port_scorecard` into a scorecard group that you manage with `port_scorecard_group`. It also shows what to do when Port disbands a group and the remaining scorecard becomes standalone again.
 
-~> **Note:** `port_scorecard_group` is in beta. Set `PORT_BETA_FEATURES_ENABLED=true` before you run Terraform. Scorecard groups are also protected by the `SCORECARD_GROUPS` organization feature flag.
+~> **Note:** `port_scorecard_group` is in beta. Set `PORT_BETA_FEATURES_ENABLED=true` before you run Terraform. Creating the group (including with `convert_from_scorecard`) JIT-provisions scorecard groups for your organization when they are not already enabled; your credentials need the `create:blueprints` scope.
 
 ## How the conversion works
 

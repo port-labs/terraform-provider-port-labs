@@ -79,19 +79,4 @@ func testAccPortClient(t *testing.T) *cli.PortClient {
 
 func TestAccPreCheckScorecardGroups(t *testing.T) {
 	TestAccPreCheck(t)
-
-	client := testAccPortClient(t)
-	ctx := context.Background()
-
-	enabled, err := client.HasFeatureFlags(ctx, cli.FeatureFlagScorecardGroups)
-	if err != nil {
-		t.Fatalf("failed to read organization feature flags: %v", err)
-	}
-	if enabled {
-		return
-	}
-
-	if err := client.EnableScorecardGroups(ctx); err != nil {
-		t.Skipf("scorecard groups are not available in this organization: %v", err)
-	}
 }

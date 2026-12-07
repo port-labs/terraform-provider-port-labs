@@ -43,6 +43,7 @@ func (c *PortClient) CreateScorecardGroup(ctx context.Context, scorecardGroup *S
 	if !pb.OK {
 		return nil, fmt.Errorf("failed to create scorecard group, got: %s", resp.Body())
 	}
+	c.invalidateOrganizationCache()
 	if pb.ScorecardGroup.Identifier == "" {
 		created, statusCode, err := c.ReadScorecardGroup(ctx, scorecardGroup.Identifier)
 		if err != nil {
@@ -74,6 +75,7 @@ func (c *PortClient) CreateScorecardGroupFromScorecard(ctx context.Context, scor
 	if !pb.OK {
 		return nil, fmt.Errorf("failed to create scorecard group from scorecard %q, got: %s", scorecardIdentifier, resp.Body())
 	}
+	c.invalidateOrganizationCache()
 	if pb.ScorecardGroup.Identifier == "" {
 		created, statusCode, err := c.ReadScorecardGroup(ctx, scorecardGroup.Identifier)
 		if err != nil {
@@ -111,6 +113,9 @@ func (c *PortClient) UpdateScorecardGroup(ctx context.Context, identifier string
 	return &pb.ScorecardGroup, nil
 }
 
+// EnableScorecardGroups explicitly enables scorecard groups for the organization.
+// Port also JIT-provisions scorecard groups when creating a scorecard group if they are not already enabled.
+// The Terraform provider relies on that create-time provisioning and does not call this method.
 func (c *PortClient) EnableScorecardGroups(ctx context.Context) error {
 	url := "v1/scorecards/enable-groups"
 	resp, err := c.Client.R().
@@ -126,8 +131,12 @@ func (c *PortClient) EnableScorecardGroups(ctx context.Context) error {
 	if !pb.OK {
 		return fmt.Errorf("failed to enable scorecard groups, got: %s", resp.Body())
 	}
-	c.featureFlags = nil
+	c.invalidateOrganizationCache()
 	return nil
+}
+
+func (c *PortClient) invalidateOrganizationCache() {
+	c.featureFlags = nil
 }
 
 func (c *PortClient) DeleteScorecardGroup(ctx context.Context, identifier string) error {

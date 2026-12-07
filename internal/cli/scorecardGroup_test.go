@@ -85,6 +85,29 @@ func TestDeleteScorecardGroupIgnoresNotFound(t *testing.T) {
 	require.NoError(t, client.DeleteScorecardGroup(context.Background(), "gone"))
 }
 
+func TestCreateScorecardGroupInvalidatesFeatureFlagCache(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"ok": true,
+			"scorecardGroup": {"identifier": "readiness", "title": "Readiness", "blueprints": ["service"]}
+		}`))
+	}))
+	t.Cleanup(server.Close)
+
+	client := &PortClient{
+		Client:       resty.New().SetBaseURL(server.URL),
+		featureFlags: []string{"OTHER_FLAG"},
+	}
+	_, err := client.CreateScorecardGroup(context.Background(), &ScorecardGroup{
+		Identifier: "readiness",
+		Title:      "Readiness",
+		Blueprints: []string{"service"},
+	})
+	require.NoError(t, err)
+	assert.Nil(t, client.featureFlags)
+}
+
 func TestCreateScorecardGroupFromScorecardReturnsAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

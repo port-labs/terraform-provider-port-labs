@@ -97,7 +97,7 @@ func (r *ScorecardGroupResource) Schema(ctx context.Context, req resource.Schema
 				Optional:            true,
 			},
 			"blueprints": schema.SetAttribute{
-				MarkdownDescription: "Blueprint identifiers that share the same rules (and optional filters). Use this for shared-rules mode. Conflicts with `scorecards`.",
+				MarkdownDescription: "Catalog blueprint identifiers that share the same rules (and optional filters). Use this for shared-rules mode. Conflicts with `scorecards`. Port checks that your credentials can manage scorecard groups for every identifier (see Catalog blueprint permissions in the resource documentation).",
 				Optional:            true,
 				ElementType:         types.StringType,
 				Validators: []validator.Set{
@@ -128,7 +128,7 @@ func (r *ScorecardGroupResource) Schema(ctx context.Context, req resource.Schema
 				},
 			},
 			"scorecards": schema.MapNestedAttribute{
-				MarkdownDescription: "Map of blueprint identifier to member scorecard filter/rules. Use this for per-blueprint mode. Conflicts with `blueprints`, `rules`, and `filters`.",
+				MarkdownDescription: "Map of catalog blueprint identifier to member scorecard filter/rules. Use this for per-blueprint mode. Conflicts with `blueprints`, `rules`, and `filters`. Port checks that your credentials can manage scorecard groups for every map key (see Catalog blueprint permissions in the resource documentation).",
 				Optional:            true,
 				Validators: []validator.Map{
 					mapvalidator.SizeAtLeast(1),
@@ -201,7 +201,19 @@ A scorecard group can be configured in one of two modes:
 - **Shared rules mode** — set ` + "`blueprints`" + `, ` + "`rules`" + `, and optionally ` + "`filters`" + ` to apply the same rules to multiple blueprints.
 - **Per-blueprint mode** — set ` + "`scorecards`" + ` to define different filter/rules per blueprint.
 
-See the [Port documentation](https://docs.getport.io/governance/standards-and-compliance/manage-scorecards/) for more information about scorecards.
+See [manage scorecard groups](https://docs.port.io/governance/standards-and-compliance/manage-scorecard-groups) and the [scorecards overview](https://docs.port.io/governance/standards-and-compliance/overview).
+
+## Catalog blueprint permissions
+
+Port enforces catalog RBAC on scorecard group writes. Your Port credentials need either the organization-wide ` + "`create:blueprints`" + ` scope or a per-blueprint ` + "`update:blueprints`" + ` scope for **every catalog blueprint** in the group:
+
+- **Create** (including ` + "`convert_from_scorecard`" + `): scopes on all blueprint identifiers in ` + "`blueprints`" + ` or every key of ` + "`scorecards`" + `.
+- **Update**: scopes on those identifiers **plus** every blueprint that is already a member of the group, even if you remove a blueprint from the planned configuration. Shrinking a multi-blueprint group to one blueprint disbands the group (see below).
+- **Delete**: scopes on every current member blueprint.
+
+The first scorecard group create in an organization also provisions the ` + "`_scorecard_group`" + ` blueprint, adds the ` + "`group`" + ` relation on ` + "`_scorecard`" + `, and enables the ` + "`SCORECARD_GROUPS`" + ` feature flag. That one-time setup still requires ` + "`create:blueprints`" + ` in addition to the per-blueprint checks above.
+
+If Port rejects a request with ` + "`missing_permissions`" + `, the error lists the blueprint identifiers your credentials cannot manage.
 
 ` + "`scorecard_properties`" + ` sets ` + "`_scorecard`" + ` blueprint property values on every member scorecard in the group. ` + "`group_properties`" + ` sets ` + "`_scorecard_group`" + ` blueprint property values on the group entity. ` + "`scorecard_relations`" + ` and ` + "`group_relations`" + ` set relations on member scorecards and the group entity respectively. Each rule also accepts optional ` + "`properties`" + ` and ` + "`relations`" + ` for custom ` + "`_rule`" + ` blueprint fields. Define the property and relation schema on the system blueprints first (for example with ` + "`port_system_blueprint`" + `), then reference those keys in ` + "`jsonencode({...})`" + `. Use ` + "`depends_on`" + ` so the scorecard group is created only after the blueprint schema exists.
 

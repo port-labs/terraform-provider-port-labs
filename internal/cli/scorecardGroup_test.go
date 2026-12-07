@@ -85,6 +85,20 @@ func TestDeleteScorecardGroupIgnoresNotFound(t *testing.T) {
 	require.NoError(t, client.DeleteScorecardGroup(context.Background(), "gone"))
 }
 
+func TestScorecardGroupRequestErrorMissingPermissions(t *testing.T) {
+	body := []byte(`{
+		"ok": false,
+		"error": "missing_permissions",
+		"message": "You are not permitted to manage scorecard groups for: \"database\".",
+		"details": {"blueprints": ["database"]}
+	}`)
+	err := scorecardGroupRequestError("create", body)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "database")
+	assert.Contains(t, err.Error(), "create:blueprints")
+	assert.Contains(t, err.Error(), "update:blueprints")
+}
+
 func TestCreateScorecardGroupFromScorecardReturnsAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

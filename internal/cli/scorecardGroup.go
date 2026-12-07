@@ -4,7 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
+
+type scorecardGroupErrorResponse struct {
+	OK      bool   `json:"ok"`
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Details struct {
+		Blueprints []string `json:"blueprints"`
+	} `json:"details"`
+}
+
+func scorecardGroupRequestError(operation string, body []byte) error {
+	var er scorecardGroupErrorResponse
+	if err := json.Unmarshal(body, &er); err == nil && er.Message != "" {
+		msg := er.Message
+		if er.Error == "missing_permissions" && len(er.Details.Blueprints) > 0 {
+			msg += fmt.Sprintf(
+				" Grant `create:blueprints` or per-blueprint `update:blueprints` scope for: %s",
+				strings.Join(er.Details.Blueprints, ", "),
+			)
+		}
+		return fmt.Errorf("failed to %s scorecard group: %s", operation, msg)
+	}
+	return fmt.Errorf("failed to %s scorecard group, got: %s", operation, string(body))
+}
 
 const FeatureFlagScorecardGroups = "SCORECARD_GROUPS"
 
@@ -41,7 +66,7 @@ func (c *PortClient) CreateScorecardGroup(ctx context.Context, scorecardGroup *S
 		return nil, err
 	}
 	if !pb.OK {
-		return nil, fmt.Errorf("failed to create scorecard group, got: %s", resp.Body())
+		return nil, scorecardGroupRequestError("create", resp.Body())
 	}
 	if pb.ScorecardGroup.Identifier == "" {
 		created, statusCode, err := c.ReadScorecardGroup(ctx, scorecardGroup.Identifier)
@@ -72,7 +97,7 @@ func (c *PortClient) CreateScorecardGroupFromScorecard(ctx context.Context, scor
 		return nil, err
 	}
 	if !pb.OK {
-		return nil, fmt.Errorf("failed to create scorecard group from scorecard %q, got: %s", scorecardIdentifier, resp.Body())
+		return nil, scorecardGroupRequestError(fmt.Sprintf("create from scorecard %q", scorecardIdentifier), resp.Body())
 	}
 	if pb.ScorecardGroup.Identifier == "" {
 		created, statusCode, err := c.ReadScorecardGroup(ctx, scorecardGroup.Identifier)
@@ -103,7 +128,7 @@ func (c *PortClient) UpdateScorecardGroup(ctx context.Context, identifier string
 		return nil, err
 	}
 	if !pb.OK {
-		return nil, fmt.Errorf("failed to update scorecard group, got: %s", resp.Body())
+		return nil, scorecardGroupRequestError("update", resp.Body())
 	}
 	if pb.ScorecardGroup.Identifier == "" {
 		return nil, nil
@@ -149,7 +174,7 @@ func (c *PortClient) DeleteScorecardGroup(ctx context.Context, identifier string
 		return err
 	}
 	if !pb.Ok {
-		return fmt.Errorf("failed to delete scorecard group, got: %s", string(resp.Body()))
+		return scorecardGroupRequestError("delete", resp.Body())
 	}
 	return nil
 }

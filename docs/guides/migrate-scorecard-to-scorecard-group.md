@@ -11,6 +11,8 @@ This guide shows how to convert a standalone scorecard that you manage with `por
 
 ~> **Note:** `port_scorecard_group` is in beta. Set `PORT_BETA_FEATURES_ENABLED=true` before you run Terraform. Scorecard groups are also protected by the `SCORECARD_GROUPS` organization feature flag.
 
+Your Port credentials need `create:blueprints` or per-blueprint `update:blueprints` for every catalog blueprint in the group. See [Catalog blueprint permissions](../resources/scorecard_group.md#catalog-blueprint-permissions) in the `port_scorecard_group` resource documentation.
+
 ## How the conversion works
 
 When `convert_from_scorecard` is set, the provider creates the group with the [create a scorecard group from an existing scorecard](https://docs.port.io/api-reference/create-a-scorecard-group-from-an-existing-scorecard/) API instead of the regular create API. Port then:

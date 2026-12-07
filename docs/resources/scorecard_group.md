@@ -12,7 +12,8 @@ description: |-
   ~> Note: Scorecard groups are currently protected by the SCORECARD_GROUPS organization feature flag and are not available in all Port organizations. If you need access, contact your Port account team.
   A scorecard group can be configured in one of two modes:
   Shared rules mode — set blueprints, rules, and optionally filters to apply the same rules to multiple blueprints.Per-blueprint mode — set scorecards to define different filter/rules per blueprint.
-  See the Port documentation https://docs.getport.io/governance/standards-and-compliance/manage-scorecards/ for more information about scorecards.
+  See manage scorecard groups https://docs.port.io/governance/standards-and-compliance/manage-scorecard-groups and the scorecards overview https://docs.port.io/governance/standards-and-compliance/overview.
+  Catalog blueprint permissions Port enforces catalog RBAC on scorecard group writes. Your credentials need create:blueprints or per-blueprint update:blueprints for every catalog blueprint in blueprints or scorecards.
   scorecard_properties sets _scorecard blueprint property values on every member scorecard in the group. group_properties sets _scorecard_group blueprint property values on the group entity. scorecard_relations and group_relations set relations on member scorecards and the group entity respectively. Each rule also accepts optional properties and relations for custom _rule blueprint fields. Define the property and relation schema on the system blueprints first (for example with port_system_blueprint), then reference those keys in jsonencode({...}). Use depends_on so the scorecard group is created only after the blueprint schema exists.
   Convert an existing scorecard into a group
   Set convert_from_scorecard to the identifier of a standalone scorecard to convert it into a scorecard group on create. Port keeps the identifier and rule results of the source scorecard, and creates the scorecards for the other blueprints as {blueprint}_{group identifier}. Include the blueprint of the source scorecard in blueprints or scorecards. Before you apply, replace the old port_scorecard resource with a removed block with destroy = false (or run terraform state rm). If the plan shows that the old scorecard will be destroyed, do not apply: Terraform deletes the scorecard before the group can convert it. See the migration guide ../guides/migrate-scorecard-to-scorecard-group.md for the full procedure.
@@ -273,7 +274,19 @@ A scorecard group can be configured in one of two modes:
 - **Shared rules mode** — set `blueprints`, `rules`, and optionally `filters` to apply the same rules to multiple blueprints.
 - **Per-blueprint mode** — set `scorecards` to define different filter/rules per blueprint.
 
-See the [Port documentation](https://docs.getport.io/governance/standards-and-compliance/manage-scorecards/) for more information about scorecards.
+See [manage scorecard groups](https://docs.port.io/governance/standards-and-compliance/manage-scorecard-groups) and the [scorecards overview](https://docs.port.io/governance/standards-and-compliance/overview).
+
+## Catalog blueprint permissions
+
+Port enforces catalog RBAC on scorecard group writes. Your Port credentials need either the organization-wide `create:blueprints` scope or a per-blueprint `update:blueprints` scope for **every catalog blueprint** in the group:
+
+- **Create** (including `convert_from_scorecard`): scopes on all blueprint identifiers in `blueprints` or every key of `scorecards`.
+- **Update**: scopes on those identifiers **plus** every blueprint that is already a member of the group, even if you remove a blueprint from the planned configuration. Shrinking a multi-blueprint group to one blueprint disbands the group (see below).
+- **Delete**: scopes on every current member blueprint.
+
+The first scorecard group create in an organization also provisions the `_scorecard_group` blueprint, adds the `group` relation on `_scorecard`, and enables the `SCORECARD_GROUPS` feature flag. That one-time setup still requires `create:blueprints` in addition to the per-blueprint checks above.
+
+If Port rejects a request with `missing_permissions`, the error lists the blueprint identifiers your credentials cannot manage.
 
 `scorecard_properties` sets `_scorecard` blueprint property values on every member scorecard in the group. `group_properties` sets `_scorecard_group` blueprint property values on the group entity. `scorecard_relations` and `group_relations` set relations on member scorecards and the group entity respectively. Each rule also accepts optional `properties` and `relations` for custom `_rule` blueprint fields. Define the property and relation schema on the system blueprints first (for example with `port_system_blueprint`), then reference those keys in `jsonencode({...})`. Use `depends_on` so the scorecard group is created only after the blueprint schema exists.
 
@@ -537,7 +550,7 @@ resource "port_scorecard_group" "readiness" {
 
 ### Optional
 
-- `blueprints` (Set of String) Blueprint identifiers that share the same rules (and optional filters). Use this for shared-rules mode. Conflicts with `scorecards`.
+- `blueprints` (Set of String) Catalog blueprint identifiers that share the same rules (and optional filters). Use this for shared-rules mode. Conflicts with `scorecards`. Port checks that your credentials can manage scorecard groups for every identifier (see Catalog blueprint permissions in the resource documentation).
 - `convert_from_scorecard` (String) The identifier of an existing standalone scorecard to convert into this scorecard group. Only used on create: the provider calls the [create a scorecard group from an existing scorecard](https://docs.port.io/api-reference/create-a-scorecard-group-from-an-existing-scorecard/) API instead of the regular create API. The source scorecard keeps its identifier and rule results. The blueprint of the source scorecard must be in `blueprints` or be a key of `scorecards`. Changing or removing this value after create has no effect on Port.
 - `filters` (Attributes Map) Optional filters per blueprint in shared-rules mode, keyed by blueprint identifier. Conflicts with `scorecards`. (see [below for nested schema](#nestedatt--filters))
 - `group_properties` (String) Additional `_scorecard_group` blueprint properties applied to the scorecard group entity, as a JSON encoded string. Property keys must match custom properties you added to the `_scorecard_group` blueprint.
@@ -546,7 +559,7 @@ resource "port_scorecard_group" "readiness" {
 - `rules` (Attributes List) The rules applied to every blueprint in shared-rules mode. Conflicts with `scorecards`. (see [below for nested schema](#nestedatt--rules))
 - `scorecard_properties` (String) Additional `_scorecard` blueprint properties applied to every member scorecard in the group, as a JSON encoded string. Property keys must match custom properties you added to the `_scorecard` blueprint.
 - `scorecard_relations` (String) Additional `_scorecard` blueprint relations applied to every member scorecard in the group, as a JSON encoded string. Relation values can be a string, an array of strings, or `null` to clear a relation. The `group` relation is managed by Port and cannot be set here.
-- `scorecards` (Attributes Map) Map of blueprint identifier to member scorecard filter/rules. Use this for per-blueprint mode. Conflicts with `blueprints`, `rules`, and `filters`. (see [below for nested schema](#nestedatt--scorecards))
+- `scorecards` (Attributes Map) Map of catalog blueprint identifier to member scorecard filter/rules. Use this for per-blueprint mode. Conflicts with `blueprints`, `rules`, and `filters`. Port checks that your credentials can manage scorecard groups for every map key (see Catalog blueprint permissions in the resource documentation). (see [below for nested schema](#nestedatt--scorecards))
 
 ### Read-Only
 

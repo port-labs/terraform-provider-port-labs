@@ -56,6 +56,37 @@ func (c *PortClient) CreateScorecardGroup(ctx context.Context, scorecardGroup *S
 	return &pb.ScorecardGroup, nil
 }
 
+func (c *PortClient) CreateScorecardGroupFromScorecard(ctx context.Context, scorecardIdentifier string, scorecardGroup *ScorecardGroup) (*ScorecardGroup, error) {
+	url := "v1/scorecard-groups/from-scorecard/{scorecard_identifier}"
+	resp, err := c.Client.R().
+		SetBody(scorecardGroup).
+		SetContext(ctx).
+		SetPathParam("scorecard_identifier", scorecardIdentifier).
+		Post(url)
+	if err != nil {
+		return nil, err
+	}
+	var pb PortBody
+	err = json.Unmarshal(resp.Body(), &pb)
+	if err != nil {
+		return nil, err
+	}
+	if !pb.OK {
+		return nil, fmt.Errorf("failed to create scorecard group from scorecard %q, got: %s", scorecardIdentifier, resp.Body())
+	}
+	if pb.ScorecardGroup.Identifier == "" {
+		created, statusCode, err := c.ReadScorecardGroup(ctx, scorecardGroup.Identifier)
+		if err != nil {
+			if statusCode == 404 {
+				return nil, fmt.Errorf("failed to create scorecard group from scorecard %q: API returned success but scorecard group was not found", scorecardIdentifier)
+			}
+			return nil, fmt.Errorf("failed to read scorecard group after create from scorecard: %w", err)
+		}
+		return created, nil
+	}
+	return &pb.ScorecardGroup, nil
+}
+
 func (c *PortClient) UpdateScorecardGroup(ctx context.Context, identifier string, scorecardGroup *ScorecardGroup) (*ScorecardGroup, error) {
 	url := "v1/scorecard-groups/{scorecard_group_identifier}"
 	resp, err := c.Client.R().
@@ -108,6 +139,9 @@ func (c *PortClient) DeleteScorecardGroup(ctx context.Context, identifier string
 		Delete(url)
 	if err != nil {
 		return err
+	}
+	if resp.StatusCode() == 404 {
+		return nil
 	}
 	var pb PortBodyDelete
 	err = json.Unmarshal(resp.Body(), &pb)

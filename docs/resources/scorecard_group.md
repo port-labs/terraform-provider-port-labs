@@ -9,7 +9,7 @@ description: |-
   The scorecard group resource is currently in beta and is subject to change in future versions.
   Use it by setting the Environment Variable PORT_BETA_FEATURES_ENABLED=true.
   If this Environment Variable isn't specified, you won't be able to use the resource.
-  ~> Note: Scorecard groups are currently protected by the SCORECARD_GROUPS organization feature flag and are not available in all Port organizations. If you need access, contact your Port account team.
+  ~> Note: Port provisions scorecard groups for your organization automatically when you create a port_scorecard_group (including when using convert_from_scorecard). If scorecard groups are not already enabled, the API turns on the SCORECARD_GROUPS feature and required system blueprints on first create. Your credentials need the create:blueprints scope. You do not need to call POST /v1/scorecards/enable-groups before using Terraform.
   A scorecard group can be configured in one of two modes:
   Shared rules mode — set blueprints, rules, and optionally filters to apply the same rules to multiple blueprints.Per-blueprint mode — set scorecards to define different filter/rules per blueprint.
   See the Port documentation https://docs.getport.io/governance/standards-and-compliance/manage-scorecards/ for more information about scorecards.
@@ -265,7 +265,7 @@ The scorecard group resource is currently in beta and is subject to change in fu
 Use it by setting the Environment Variable `PORT_BETA_FEATURES_ENABLED=true`.
 If this Environment Variable isn't specified, you won't be able to use the resource.
 
-~> **Note:** Scorecard groups are currently protected by the `SCORECARD_GROUPS` organization feature flag and are not available in all Port organizations. If you need access, contact your Port account team.
+~> **Note:** Port provisions scorecard groups for your organization automatically when you create a `port_scorecard_group` (including when using `convert_from_scorecard`). If scorecard groups are not already enabled, the API turns on the `SCORECARD_GROUPS` feature and required system blueprints on first create. Your credentials need the `create:blueprints` scope. You do not need to call `POST /v1/scorecards/enable-groups` before using Terraform.
 
 A scorecard group can be configured in one of two modes:
 

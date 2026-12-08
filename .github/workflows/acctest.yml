@@ -49,7 +49,7 @@ jobs:
       - uses: actions/setup-go@v6
         if: ${{ needs.changes.outputs.go == 'true' }}
         with:
-          go-version-file: 'go.mod'
+          go-version-file: "go.mod"
           cache: true
       - uses: hashicorp/setup-terraform@v3
         if: ${{ needs.changes.outputs.go == 'true' }}
@@ -158,13 +158,13 @@ jobs:
         if: ${{ needs.changes.outputs.go == 'true' }}
         uses: mikepenz/action-junit-report@v5
         with:
-          report_paths: './test-results/*.xml'
-          include_passed: 'true'
-          comment: 'true'
-          check_retries: 'true'
-          flaky_summary: 'true'
-          include_time_in_summary: 'true'
-          simplified_summary: 'true'
+          report_paths: "./test-results/*.xml"
+          include_passed: "true"
+          comment: "true"
+          check_retries: "true"
+          flaky_summary: "true"
+          include_time_in_summary: "true"
+          simplified_summary: "true"
 
   publish_cover_report:
     name: Publish Coverage Report
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
         with:
-          go-version-file: 'go.mod'
+          go-version-file: "go.mod"
           cache: false
       - name: Download all coverage reports
         uses: actions/download-artifact@v4
@@ -201,8 +201,8 @@ jobs:
         uses: actions/upload-artifact@v4
         id: upload-coverage
         with:
-          path: 'coverage/coverage.html'
-          name: 'coverage-html'
+          path: "coverage/coverage.html"
+          name: "coverage-html"
       - name: Get PR_NUMBER
         id: pr-number
         run: |
@@ -222,6 +222,13 @@ jobs:
           else
             echo "STMTS_COVERAGE=$stmts" >> $GITHUB_OUTPUT
           fi
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.TERRAFORM_RELEASER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TERRAFORM_RELEASER_APP_PEM }}
+          repositories: ${{ github.repository }},port-labs/pulumi-port
       - name: Comment PR with code coverage summary
         if: ${{ steps.pr-number.outputs.PR_NUMBER != 0 }}
         uses: actions/github-script@v7
@@ -229,7 +236,7 @@ jobs:
           CODE_COVERAGE_ARTIFACT_URL: ${{ steps.upload-coverage.outputs.artifact-url }}
           PR_NUMBER: ${{ steps.pr-number.outputs.PR_NUMBER }}
         with:
-          github-token: ${{ secrets.PORT_MACHINE_USER_GITHUB_TOKEN }}
+          github-token: ${{ steps.generate-token.outputs.token }}
           script: |
             const output = `#### Code Coverage Artifact 📈: ${{ env.CODE_COVERAGE_ARTIFACT_URL }}
             #### Code Coverage Total Percentage: \`${{ steps.set-stmts-coverage.outputs.STMTS_COVERAGE }}%\``;
@@ -262,7 +269,7 @@ jobs:
           CURRENT_COVERAGE: ${{ steps.set-current-coverage.outputs.CURRENT_COVERAGE }}
           NEW_COVERAGE: ${{ steps.set-stmts-coverage.outputs.STMTS_COVERAGE }}
         with:
-          github-token: ${{ secrets.PORT_MACHINE_USER_GITHUB_TOKEN }}
+          github-token: ${{ steps.generate-token.outputs.token }}
           script: |
             const output = `🚨 The new code coverage percentage is lower than the current one. Current coverage: \`${{ env.CURRENT_COVERAGE }}\`\n While the new one is: \`${{ env.NEW_COVERAGE }}\``;
 

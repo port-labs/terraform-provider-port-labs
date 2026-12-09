@@ -21,6 +21,7 @@ var executorValues = []string{
 	"claude_managed_agent",
 	"devin_managed_agent",
 	"factory_ai_managed_agent",
+	"cursor_managed_agent",
 	"custom_workflow",
 	"human",
 	"none",
@@ -169,6 +170,7 @@ func stageBlock() schema.Block {
 				"factory_ai_managed_agent": factoryAISettingsBlock(),
 				"claude_managed_agent":     claudeSettingsBlock(),
 				"devin_managed_agent":      devinSettingsBlock(),
+				"cursor_managed_agent":     cursorSettingsBlock(),
 				"custom_workflow":          customWorkflowSettingsBlock(),
 				"human":                    humanSettingsBlock(),
 			},
@@ -234,6 +236,47 @@ func claudeSettingsBlock() schema.Block {
 			"execution_identity": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Execution identity as a JSON object (`type` = `service_account`).",
+			},
+		},
+	}
+}
+
+func cursorSettingsBlock() schema.Block {
+	return schema.SingleNestedBlock{
+		MarkdownDescription: "Settings for executor `cursor_managed_agent`. Set exactly one of `repository` or `pr_url` for a new agent. " +
+			"Set `execution_identity` to a service account so Port injects MCP into the Cursor cloud agent.",
+		Attributes: map[string]schema.Attribute{
+			"installation_id": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Cursor Cloud Agents integration installation ID. Optional when the org has a single installation.",
+			},
+			"repository": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "GitHub repository URL where the agent works. Required for a new agent unless `pr_url` is set.",
+			},
+			"ref": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Git ref (branch, tag, or commit) when using `repository`.",
+			},
+			"pr_url": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Pull request URL for the agent to work on. Required for a new agent unless `repository` is set.",
+			},
+			"model": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Model name or a JSON object passed to the Cursor agent (use [jsonencode](https://developer.hashicorp.com/terraform/language/functions/jsonencode) for an object).",
+			},
+			"auto_create_pr": schema.BoolAttribute{
+				Optional:            true,
+				MarkdownDescription: "Whether Cursor should open a pull request when the agent finishes.",
+			},
+			"session": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Extra `trigger_agent` config merged onto the Cursor request body, as a JSON object string.",
+			},
+			"execution_identity": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Execution identity as a JSON object (`type` = `service_account`). Required so Port MCP is injected into the agent.",
 			},
 		},
 	}

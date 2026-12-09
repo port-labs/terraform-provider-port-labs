@@ -148,6 +148,44 @@ func applyExecutorSettingsToModel(stage *StageModel, executor string, raw json.R
 			settings.ExecutionIdentity = s
 		}
 		stage.Claude = settings
+	case "cursor_managed_agent":
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return err
+		}
+		settings := &CursorExecutorSettingsModel{
+			InstallationID: stringField(body, "installation_id"),
+			Repository:     stringField(body, "repository"),
+			Ref:            stringField(body, "ref"),
+			PRURL:          stringField(body, "prUrl"),
+		}
+		if model, ok := body["model"]; ok {
+			s, err := valueToTerraformString(model)
+			if err != nil {
+				return err
+			}
+			settings.Model = s
+		}
+		if autoCreate, ok := body["autoCreatePr"].(bool); ok {
+			settings.AutoCreatePR = types.BoolValue(autoCreate)
+		} else {
+			settings.AutoCreatePR = types.BoolNull()
+		}
+		if session, ok := body["session"]; ok {
+			s, err := utils.GoObjectToTerraformString(session, true)
+			if err != nil {
+				return err
+			}
+			settings.Session = s
+		}
+		if identity, ok := body["execution_identity"]; ok {
+			s, err := utils.GoObjectToTerraformString(identity, true)
+			if err != nil {
+				return err
+			}
+			settings.ExecutionIdentity = s
+		}
+		stage.Cursor = settings
 	case "devin_managed_agent":
 		var body map[string]any
 		if err := json.Unmarshal(raw, &body); err != nil {
@@ -221,6 +259,22 @@ func applyExecutorSettingsToModel(stage *StageModel, executor string, raw json.R
 		stage.Human = settings
 	}
 	return nil
+}
+
+func valueToTerraformString(value any) (types.String, error) {
+	switch v := value.(type) {
+	case string:
+		if v == "" {
+			return types.StringNull(), nil
+		}
+		return types.StringValue(v), nil
+	default:
+		s, err := utils.GoObjectToTerraformString(value, true)
+		if err != nil {
+			return types.StringNull(), err
+		}
+		return s, nil
+	}
 }
 
 func stringField(body map[string]any, key string) types.String {

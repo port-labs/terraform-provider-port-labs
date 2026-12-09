@@ -33,6 +33,7 @@ type StageModel struct {
 	FactoryAI      *FactoryAIExecutorSettingsModel      `tfsdk:"factory_ai_managed_agent"`
 	Claude         *ClaudeExecutorSettingsModel         `tfsdk:"claude_managed_agent"`
 	Devin          *DevinExecutorSettingsModel          `tfsdk:"devin_managed_agent"`
+	Cursor         *CursorExecutorSettingsModel         `tfsdk:"cursor_managed_agent"`
 	CustomWorkflow *CustomWorkflowExecutorSettingsModel `tfsdk:"custom_workflow"`
 	Human          *HumanExecutorSettingsModel          `tfsdk:"human"`
 }
@@ -58,6 +59,17 @@ type DevinExecutorSettingsModel struct {
 	InstallationID    types.String `tfsdk:"installation_id"`
 	PlaybookID        types.String `tfsdk:"playbook_id"`
 	Repos             types.List   `tfsdk:"repos"`
+	Session           types.String `tfsdk:"session"`
+	ExecutionIdentity types.String `tfsdk:"execution_identity"`
+}
+
+type CursorExecutorSettingsModel struct {
+	InstallationID    types.String `tfsdk:"installation_id"`
+	Repository        types.String `tfsdk:"repository"`
+	Ref               types.String `tfsdk:"ref"`
+	PRURL             types.String `tfsdk:"pr_url"`
+	Model             types.String `tfsdk:"model"`
+	AutoCreatePR      types.Bool   `tfsdk:"auto_create_pr"`
 	Session           types.String `tfsdk:"session"`
 	ExecutionIdentity types.String `tfsdk:"execution_identity"`
 }

@@ -166,6 +166,29 @@ func executorSettingsFromStage(stage StageModel) (json.RawMessage, error) {
 			m["session"] = map[string]any{}
 		}
 		return json.Marshal(m)
+	case "cursor_managed_agent":
+		if stage.Cursor == nil {
+			return json.RawMessage("{}"), nil
+		}
+		m := map[string]any{}
+		putString(m, "installation_id", stage.Cursor.InstallationID)
+		putString(m, "repository", stage.Cursor.Repository)
+		putString(m, "ref", stage.Cursor.Ref)
+		putCamelString(m, "prUrl", stage.Cursor.PRURL)
+		if err := putModelValue(m, "model", stage.Cursor.Model); err != nil {
+			return nil, err
+		}
+		putCamelBool(m, "autoCreatePr", stage.Cursor.AutoCreatePR)
+		if err := putJSONString(m, "session", stage.Cursor.Session); err != nil {
+			return nil, err
+		}
+		if err := putJSONString(m, "execution_identity", stage.Cursor.ExecutionIdentity); err != nil {
+			return nil, err
+		}
+		if _, ok := m["session"]; !ok {
+			m["session"] = map[string]any{}
+		}
+		return json.Marshal(m)
 	case "devin_managed_agent":
 		if stage.Devin == nil {
 			return json.RawMessage("{}"), nil
@@ -251,6 +274,40 @@ func putStringRequired(m map[string]any, key string, v types.String) {
 		return
 	}
 	m[key] = v.ValueString()
+}
+
+func putCamelString(m map[string]any, key string, v types.String) {
+	if v.IsNull() || v.IsUnknown() || v.ValueString() == "" {
+		return
+	}
+	m[key] = v.ValueString()
+}
+
+func putCamelBool(m map[string]any, key string, v types.Bool) {
+	if v.IsNull() || v.IsUnknown() {
+		return
+	}
+	m[key] = v.ValueBool()
+}
+
+func putModelValue(m map[string]any, key string, v types.String) error {
+	if v.IsNull() || v.IsUnknown() || stringsTrim(v.ValueString()) == "" {
+		return nil
+	}
+	raw := stringsTrim(v.ValueString())
+	if json.Valid([]byte(raw)) {
+		var parsed any
+		if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+			return fmt.Errorf("%s must be valid JSON: %w", key, err)
+		}
+		switch parsed.(type) {
+		case map[string]any, []any:
+			m[key] = parsed
+			return nil
+		}
+	}
+	m[key] = raw
+	return nil
 }
 
 func putJSONString(m map[string]any, key string, v types.String) error {

@@ -7,7 +7,7 @@ description: |-
 
 # port_factory_line (Resource)
 
-Manages a Port software factory line, including stage definitions and executor settings. Stages can use the `factory_ai_managed_agent` executor to run Factory.ai Droids, or `custom_workflow` with `mode = "subworkflow"` so the system workflow runs the workflow and reads its `factory` trigger output (Port #24231).
+Manages a Port software factory line, including stage definitions and executor settings. Stages can use the `factory_ai_managed_agent` executor to run Factory.ai Droids, `cursor_managed_agent` for Cursor Cloud Agents, or `custom_workflow` with `mode = "subworkflow"` so the system workflow runs the workflow and reads its `factory` trigger output (Port #24231).
 
 ## Example Usage
 
@@ -58,7 +58,7 @@ resource "port_factory_line" "example" {
 Required:
 
 - `identifier` (String) Stage identifier.
-- `executor` (String) One of `claude_managed_agent`, `devin_managed_agent`, `factory_ai_managed_agent`, `custom_workflow`, `human`, `none`.
+- `executor` (String) One of `claude_managed_agent`, `devin_managed_agent`, `factory_ai_managed_agent`, `cursor_managed_agent`, `custom_workflow`, `human`, `none`.
 
 Optional:
 
@@ -75,6 +75,17 @@ Exactly one executor settings block must match `executor` (not required for `non
 
 - `workflow` (String) Workflow identifier to run.
 - `mode` (String) `report` (default) or `subworkflow`. With `report`, the workflow uses a self-service trigger whose inputs include `work_item` and `stage_run`, and the run must complete by calling `POST /v1/factory/work-items/<work_item>/report`. With `subworkflow`, the system workflow runs the workflow with `wait: true` and reads the answer from a published `WORKFLOW_TRIGGER` node with identifier `factory` (inputs `work_item`, `stage_run`, `prompt`).
+
+#### Nested Schema for `stage.cursor_managed_agent`
+
+- `installation_id` (String) Cursor Cloud Agents integration installation ID.
+- `repository` (String) GitHub repository URL (xor `pr_url`).
+- `ref` (String) Git ref when using `repository`.
+- `pr_url` (String) Pull request URL (xor `repository`).
+- `model` (String) Model name or JSON object (`jsonencode` for an object).
+- `auto_create_pr` (Boolean) Open a PR when the agent finishes.
+- `session` (String) Extra Cursor `trigger_agent` config as JSON.
+- `execution_identity` (String) Service account JSON so Port MCP is injected into the agent.
 
 #### Nested Schema for `stage.factory_ai_managed_agent`
 

@@ -47,6 +47,7 @@ func validateExecutorSettings(resp *resource.ValidateConfigResponse, stagePath p
 		"factory_ai_managed_agent": stage.FactoryAI != nil,
 		"claude_managed_agent":     stage.Claude != nil,
 		"devin_managed_agent":      stage.Devin != nil,
+		"cursor_managed_agent":     stage.Cursor != nil,
 		"custom_workflow":          stage.CustomWorkflow != nil,
 		"human":                    stage.Human != nil,
 	}
@@ -70,6 +71,21 @@ func validateExecutorSettings(resp *resource.ValidateConfigResponse, stagePath p
 	}
 	if executor == "factory_ai_managed_agent" && stage.FactoryAI != nil {
 		validateFactoryAI(resp, stagePath.AtName("factory_ai_managed_agent"), *stage.FactoryAI)
+	}
+	if executor == "cursor_managed_agent" && stage.Cursor != nil {
+		validateCursor(resp, stagePath.AtName("cursor_managed_agent"), *stage.Cursor)
+	}
+}
+
+func validateCursor(resp *resource.ValidateConfigResponse, blockPath path.Path, settings CursorExecutorSettingsModel) {
+	repoSet := !settings.Repository.IsNull() && !settings.Repository.IsUnknown() && settings.Repository.ValueString() != ""
+	prSet := !settings.PRURL.IsNull() && !settings.PRURL.IsUnknown() && settings.PRURL.ValueString() != ""
+	if repoSet == prSet {
+		resp.Diagnostics.AddAttributeError(
+			blockPath,
+			"Invalid Cursor target",
+			"Set exactly one of `repository` or `pr_url`.",
+		)
 	}
 }
 

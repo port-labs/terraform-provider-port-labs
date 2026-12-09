@@ -76,6 +76,14 @@ func applyWriteResult(plan *IntegrationModel, installationId string) {
 	plan.Status = nullIfUnknown(plan.Status)
 	plan.KafkaChangelogDestination = nullObjectIfUnknown(plan.KafkaChangelogDestination, kafkaChangelogDestinationType)
 	plan.WebhookChangelogDestination = nullObjectIfUnknown(plan.WebhookChangelogDestination, webhookChangelogDestinationType)
+	plan.PortGithubAppInstallationExists = nullBoolIfUnknown(plan.PortGithubAppInstallationExists)
+}
+
+func nullBoolIfUnknown(v types.Bool) types.Bool {
+	if v.IsUnknown() {
+		return types.BoolNull()
+	}
+	return v
 }
 
 func nullIfUnknown(v types.String) types.String {

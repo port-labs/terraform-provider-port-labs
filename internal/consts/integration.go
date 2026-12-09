@@ -6,6 +6,8 @@ const (
 	InstallationTypeSaasOAuth2 = "SaasOAuth2"
 )
 
+const InstallationAppTypeGithubOcean = "github-ocean"
+
 const (
 	IntegrationStatusCreating  = "Creating"
 	IntegrationStatusRunning   = "Running"

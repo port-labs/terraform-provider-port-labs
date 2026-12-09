@@ -27,7 +27,8 @@ type IntegrationModel struct {
 	Status                      types.String `tfsdk:"status"`
 	KafkaChangelogDestination   types.Object `tfsdk:"kafka_changelog_destination"`
 	WebhookChangelogDestination types.Object `tfsdk:"webhook_changelog_destination"`
-	NotificationChannels        types.Map    `tfsdk:"notification_channels"`
+	NotificationChannels              types.Map  `tfsdk:"notification_channels"`
+	PortGithubAppInstallationExists   types.Bool `tfsdk:"port_github_app_installation_exists"`
 }
 
 type NotificationChannelModel struct {

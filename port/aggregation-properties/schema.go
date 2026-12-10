@@ -36,7 +36,7 @@ func AggregationPropertySchema() schema.Attribute {
 					Optional:            true,
 				},
 				"method": schema.SingleNestedAttribute{
-					MarkdownDescription: "The aggregation method to perform on the target blueprint, one of count_entities, average_entities, average_by_property, aggregate_by_property",
+					MarkdownDescription: "The aggregation method to perform on the target blueprint, one of count_entities, average_entities, average_by_property, aggregate_by_property, count_distinct",
 					Required:            true,
 					Attributes: map[string]schema.Attribute{
 						"count_entities": schema.BoolAttribute{
@@ -48,6 +48,7 @@ func AggregationPropertySchema() schema.Attribute {
 									path.MatchRelative().AtParent().AtName("average_entities"),
 									path.MatchRelative().AtParent().AtName("average_by_property"),
 									path.MatchRelative().AtParent().AtName("aggregate_by_property"),
+									path.MatchRelative().AtParent().AtName("count_distinct"),
 								),
 							},
 						},
@@ -89,6 +90,16 @@ func AggregationPropertySchema() schema.Attribute {
 								},
 								"property": schema.StringAttribute{
 									MarkdownDescription: "The property name on which to calculate the average by",
+									Required:            true,
+								},
+							},
+						},
+						"count_distinct": schema.SingleNestedAttribute{
+							MarkdownDescription: "Function to count the distinct values of a property on the target entities. Supported property types: string, number, boolean, date",
+							Optional:            true,
+							Attributes: map[string]schema.Attribute{
+								"property": schema.StringAttribute{
+									MarkdownDescription: "The property of the target blueprint whose distinct values are counted",
 									Required:            true,
 								},
 							},
@@ -173,6 +184,7 @@ Supported Methods:
 - average_entities - Average the entities of the target blueprint by time periods
 - average_by_property - Calculate the average by property value of the target entities
 - aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median
+- count_distinct - Count the distinct values of a property of the target entities
 
 ## Example Usage
 

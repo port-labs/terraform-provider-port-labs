@@ -8,9 +8,10 @@ description: |-
   For Port Hosted integrations, create organization secrets first with port_organization_secret, then reference secret names in spec.integrationSpec.
   Docs about integrations can be found here https://docs.getport.io/integrations-index/.
   Docs about how to use Port's Terraform provider to create and manage integrations can be found here https://docs.getport.io/context-lake/ingestion/ingest-data-into-port/other/iac/terraform/terraform.
-  Two-step workflow
-  Integrations receive default mappings during provisioning. Because of this, config cannot be set when creating an integration — it would be overwritten. Instead:
-  First apply — create the integration without config. Provisioning sets up default blueprints and mappings.Second apply — add a config block to your HCL to override the default mappings.
+  Config on create
+  When create_port_resources_origin = "Empty", you can set config on the first apply (single apply with custom mappings and no Port/Ocean default resources). This is the typical pattern for self-hosted integrations managed entirely in Terraform.
+  When create_port_resources_origin is omitted or Port, Port provisions default blueprints and mappings that can race with a mapping in the create request. Use a two-step workflow instead:
+  First apply — create the integration without config.Second apply — add config to override the defaults.
   Port Hosted integrations provision asynchronously (Creating → Running). The provider waits for provisioning to complete before continuing. Self-hosted create/update/delete are synchronous.
   Port Hosted example — Step 1: Create the integration
   
@@ -150,21 +151,12 @@ description: |-
     }
   })
   
-  Self-hosted example — Step 1: Create
-  Self-hosted integrations run on your own infrastructure and pull their mapping from Port.
+  Self-hosted example — single apply with Empty and custom mapping
   
   resource "port_integration" "my_custom_integration" {
-    installation_id = "my-custom-integration-id"
-    title           = "My Custom Integration"
-  
-    # config is set on the next apply, after provisioning creates default mappings.
-  }
-  
-  Self-hosted example — Step 2: Override mappings
-  
-  resource "port_integration" "my_custom_integration" {
-    installation_id = "my-custom-integration-id"
-    title           = "My Custom Integration"
+    installation_id              = "my-custom-integration-id"
+    title                        = "My Custom Integration"
+    create_port_resources_origin = "Empty"
   
     config = jsonencode({
       createMissingRelatedEntities = true
@@ -195,7 +187,7 @@ description: |-
   NOTICE:
   The following config properties (selector.query|entity.mappings.*) are jq expressions, which means that you need to input either a valid jq expression (E.g .title), or if you want a string value, a quoted escaped string val (E.g 'my-string').
   NOTES:
-  config cannot be set on creation. Integrations receive default mappings during provisioning. Create first, then add config on a subsequent apply.create_port_resources_origin can only be set on creation. Use Empty to skip default resource creation, or Port to create default resources via Port. If omitted, default resources are created.Port Hosted spec is validated at plan time against the integration type definition in Port.status reflects async provisioning (Creating → Running) for Port Hosted integrations only.installation_id, installation_app_type, and installation_type cannot be changed after creation.spec is only supported for Port Hosted integrations (installation_type = "Saas" or "SaasOAuth2"). Do not set it on self-hosted integrations.SaasOAuth2 is import-only: authorize the integration in the Port UI first, then terraform import. Terraform cannot create OAuth installs. For SaasOAuth2, spec may only contain appSpec — OAuth-managed integrationSpec credentials cannot be set or updated via Terraform.A changelog destination (webhook_changelog_destination / kafka_changelog_destination) can be added or updated, but not removed — the Port API does not support clearing it. To remove it, delete and recreate the integration (e.g. taint the resource).notification_channels is only supported for Port Hosted integrations (installation_type = "Saas" or "SaasOAuth2"). Keys are email and slack. It sets whether each channel is enabled. Removing a channel from the map stops managing it and leaves the saved opt-in in place. Recipient emails and teams configured in Port are preserved.Existing integrations can be brought under Terraform management with terraform import port_integration.my_integration <installation_id>.terraform destroy deletes the real integration in Port, not just removes it from state. Use terraform state rm if you only want to stop managing an integration with Terraform without deleting it from Port. This is especially relevant for imported resources.
+  config cannot be set on creation unless create_port_resources_origin = "Empty". Otherwise use two applies: create without config, then add config.create_port_resources_origin can only be set on creation. Use Empty to skip default resource creation, or Port to create default resources via Port. If omitted, default resources are created.Port Hosted spec is validated at plan time against the integration type definition in Port.status reflects async provisioning (Creating → Running) for Port Hosted integrations only.installation_id, installation_app_type, and installation_type cannot be changed after creation.spec is only supported for Port Hosted integrations (installation_type = "Saas" or "SaasOAuth2"). Do not set it on self-hosted integrations.SaasOAuth2 is import-only: authorize the integration in the Port UI first, then terraform import. Terraform cannot create OAuth installs. For SaasOAuth2, spec may only contain appSpec — OAuth-managed integrationSpec credentials cannot be set or updated via Terraform.A changelog destination (webhook_changelog_destination / kafka_changelog_destination) can be added or updated, but not removed — the Port API does not support clearing it. To remove it, delete and recreate the integration (e.g. taint the resource).notification_channels is only supported for Port Hosted integrations (installation_type = "Saas" or "SaasOAuth2"). Keys are email and slack. It sets whether each channel is enabled. Removing a channel from the map stops managing it and leaves the saved opt-in in place. Recipient emails and teams configured in Port are preserved.Existing integrations can be brought under Terraform management with terraform import port_integration.my_integration <installation_id>.terraform destroy deletes the real integration in Port, not just removes it from state. Use terraform state rm if you only want to stop managing an integration with Terraform without deleting it from Port. This is especially relevant for imported resources.
   SaasOAuth2 example — import then manage mappings / appSpec
   OAuth-authorized Port Hosted integrations (e.g. GitHub App via Connect) must be installed in the Port UI first:
   
@@ -248,12 +240,14 @@ Docs about integrations can be found [here](https://docs.getport.io/integrations
 
 Docs about how to use Port's Terraform provider to create and manage integrations can be found [here](https://docs.getport.io/context-lake/ingestion/ingest-data-into-port/other/iac/terraform/terraform).
 
-## Two-step workflow
+## Config on create
 
-Integrations receive default mappings during provisioning. Because of this, `config` **cannot be set when creating** an integration — it would be overwritten. Instead:
+When `create_port_resources_origin = "Empty"`, you can set `config` on the first apply (single apply with custom mappings and no Port/Ocean default resources). This is the typical pattern for self-hosted integrations managed entirely in Terraform.
 
-1. **First apply** — create the integration without `config`. Provisioning sets up default blueprints and mappings.
-2. **Second apply** — add a `config` block to your HCL to override the default mappings.
+When `create_port_resources_origin` is omitted or `Port`, Port provisions default blueprints and mappings that can race with a mapping in the create request. Use a **two-step** workflow instead:
+
+1. **First apply** — create the integration without `config`.
+2. **Second apply** — add `config` to override the defaults.
 
 Port Hosted integrations provision asynchronously (`Creating` → `Running`). The provider waits for provisioning to complete before continuing. Self-hosted create/update/delete are synchronous.
 
@@ -403,25 +397,13 @@ spec = jsonencode({
 })
 ```
 
-## Self-hosted example — Step 1: Create
-
-Self-hosted integrations run on your own infrastructure and pull their mapping from Port.
+## Self-hosted example — single apply with `Empty` and custom mapping
 
 ```hcl
 resource "port_integration" "my_custom_integration" {
-  installation_id = "my-custom-integration-id"
-  title           = "My Custom Integration"
-
-  # config is set on the next apply, after provisioning creates default mappings.
-}
-```
-
-## Self-hosted example — Step 2: Override mappings
-
-```hcl
-resource "port_integration" "my_custom_integration" {
-  installation_id = "my-custom-integration-id"
-  title           = "My Custom Integration"
+  installation_id              = "my-custom-integration-id"
+  title                        = "My Custom Integration"
+  create_port_resources_origin = "Empty"
 
   config = jsonencode({
     createMissingRelatedEntities = true
@@ -458,7 +440,7 @@ The following config properties (`selector.query|entity.mappings.*`) are jq expr
 
 ### NOTES:
 
-- `config` **cannot be set on creation**. Integrations receive default mappings during provisioning. Create first, then add `config` on a subsequent apply.
+- `config` cannot be set on creation unless `create_port_resources_origin = "Empty"`. Otherwise use two applies: create without `config`, then add `config`.
 - `create_port_resources_origin` can only be set on creation. Use `Empty` to skip default resource creation, or `Port` to create default resources via Port. If omitted, default resources are created.
 - Port Hosted `spec` is validated at plan time against the integration type definition in Port.
 - `status` reflects async provisioning (`Creating` → `Running`) for Port Hosted integrations only.
@@ -525,7 +507,7 @@ resource "port_integration" "github_oauth" {
 
 ### Optional
 
-- `config` (String) Integration mapping and configuration as a JSON string (use `jsonencode`). **Cannot be set on creation** — integrations receive default mappings during provisioning. Add `config` after the initial `terraform apply` to override the defaults.
+- `config` (String) Integration mapping and configuration as a JSON string (use `jsonencode`). Cannot be set on creation unless `create_port_resources_origin` is `Empty` (skips default resource and mapping provisioning). Otherwise create first without `config`, then add it on a subsequent apply to override default mappings.
 - `create_port_resources_origin` (String) Controls whether Port creates default blueprints and mappings when the integration is created. Use `Empty` to skip default resource creation. Use `Port` to create default resources via Port. If omitted, default resources are created. Can only be set on creation.
 - `installation_app_type` (String) The integrated tool name for catalog integration types (e.g. `github-ocean`, `gitlab`, `pagerduty`). Cannot be changed after creation.
 - `installation_type` (String) The installation type of the integration. Use `Saas` for Port Hosted integrations created via Terraform (requires `spec`). Use `SaasOAuth2` only for OAuth-authorized Port Hosted integrations that already exist — **import-only** (cannot be created via Terraform). Defaults to `OnPrem` for self-hosted integrations. Cannot be changed after creation.

@@ -46,13 +46,8 @@ func (r *IntegrationResource) Create(ctx context.Context, req resource.CreateReq
 		return
 	}
 
-	if !plan.Config.IsNull() && !plan.Config.IsUnknown() {
-		resp.Diagnostics.AddError(
-			"config cannot be set on creation",
-			"Integrations receive default mappings during provisioning. "+
-				"Create the integration first (without config), then add config "+
-				"to your HCL and run 'terraform apply' again to override the defaults.",
-		)
+	appendConfigOnCreateDiagnostics(plan, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 

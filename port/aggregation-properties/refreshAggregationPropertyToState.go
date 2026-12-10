@@ -68,6 +68,12 @@ func (r *AggregationPropertiesResource) refreshAggregationPropertiesState(state 
 							state.Properties[aggregationPropertyIdentifier].Method = &AggregationMethodsModel{
 								CountEntities: types.BoolValue(true),
 							}
+						case "countDistinct":
+							state.Properties[aggregationPropertyIdentifier].Method = &AggregationMethodsModel{
+								CountDistinct: &CountDistinctModel{
+									Property: types.StringValue(aggregationProperty.CalculationSpec["property"]),
+								},
+							}
 						case "average":
 							state.Properties[aggregationPropertyIdentifier].Method = &AggregationMethodsModel{
 								AverageEntities: &AverageEntitiesModel{

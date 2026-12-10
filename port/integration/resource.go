@@ -123,6 +123,10 @@ func (r *IntegrationResource) Read(ctx context.Context, req resource.ReadRequest
 		return
 	}
 	state.NotificationChannels = channels
+	if err := r.refreshPortGithubAppInstallationExists(ctx, state); err != nil {
+		resp.Diagnostics.AddError("failed reading Port GitHub app installation status", err.Error())
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 

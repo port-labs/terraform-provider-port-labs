@@ -37,4 +37,6 @@ resource "port_integration" "github" {
       incrementalSyncEnabled   = false
     }
   })
+
+  # After apply, port_github_app_installation_exists reports whether Port's GitHub App is installed on GitHub (read-only).
 }

@@ -31,6 +31,26 @@ type PortBodyForIntegration struct {
 	Integration Integration `json:"integration"`
 }
 
+func (c *PortClient) GetPortGithubAppInstallationExists(ctx context.Context, installationID string) (bool, error) {
+	var result struct {
+		OK     bool `json:"ok"`
+		Exists bool `json:"exists"`
+	}
+	resp, err := c.Client.R().
+		SetContext(ctx).
+		SetHeader("Accept", "application/json").
+		SetResult(&result).
+		SetPathParam("identifier", installationID).
+		Get("v1/integration/{identifier}/github-installation")
+	if err != nil {
+		return false, err
+	}
+	if resp.IsError() || !result.OK {
+		return false, fmt.Errorf("failed to read Port GitHub app installation status, got: %s", resp.Body())
+	}
+	return result.Exists, nil
+}
+
 func (c *PortClient) GetIntegration(ctx context.Context, id string) (*Integration, int, error) {
 	pb := &PortBodyForIntegration{}
 	resp, err := c.Client.R().

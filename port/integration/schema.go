@@ -85,6 +85,10 @@ func IntegrationSchema() map[string]schema.Attribute {
 				stringplanmodifier.UseStateForUnknown(),
 			},
 		},
+		"port_github_app_installation_exists": schema.BoolAttribute{
+			MarkdownDescription: "For `github-ocean` integrations, whether Port's GitHub App is still installed on GitHub. `null` for other integration types. Refreshed on read via the Port API installation check introduced after custom GitHub App creation routes were removed.",
+			Computed:            true,
+		},
 		"config": schema.StringAttribute{
 			MarkdownDescription: "Integration mapping and configuration as a JSON string (use `jsonencode`). **Cannot be set on creation** — integrations receive default mappings during provisioning. Add `config` after the initial `terraform apply` to override the defaults.",
 			Optional:            true,
@@ -369,6 +373,7 @@ The following config properties (` + "`selector.query|entity.mappings.*`" + `) a
 - ` + "`create_port_resources_origin`" + ` can only be set on creation. Use ` + "`Empty`" + ` to skip default resource creation, or ` + "`Port`" + ` to create default resources via Port. If omitted, default resources are created.
 - Port Hosted ` + "`spec`" + ` is validated at plan time against the integration type definition in Port.
 - ` + "`status`" + ` reflects async provisioning (` + "`Creating`" + ` → ` + "`Running`" + `) for Port Hosted integrations only.
+- ` + "`port_github_app_installation_exists`" + ` is populated on read for ` + "`github-ocean`" + ` integrations. It reports whether Port's GitHub App is still installed on GitHub (useful before delete). It is ` + "`null`" + ` for other integration types.
 - ` + "`installation_id`" + `, ` + "`installation_app_type`" + `, and ` + "`installation_type`" + ` cannot be changed after creation.
 - ` + "`spec`" + ` is only supported for Port Hosted integrations (` + "`installation_type = \"Saas\"`" + ` or ` + "`\"SaasOAuth2\"`" + `). Do not set it on self-hosted integrations.
 - ` + "`SaasOAuth2`" + ` is **import-only**: authorize the integration in the Port UI first, then ` + "`terraform import`" + `. Terraform cannot create OAuth installs. For ` + "`SaasOAuth2`" + `, ` + "`spec`" + ` may only contain ` + "`appSpec`" + ` — OAuth-managed ` + "`integrationSpec`" + ` credentials cannot be set or updated via Terraform.

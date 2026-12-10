@@ -7,7 +7,7 @@ description: |-
   This resource allows you to manage aggregation properties of a blueprint.
   See the Port documentation https://docs.getport.io/build-your-software-catalog/customize-integrations/configure-data-model/setup-blueprint/properties/aggregation-property/ for more information about aggregation properties.
   Supported Methods:
-  count_entities - Count the entities of the target blueprintaverage_entities - Average the entities of the target blueprint by time periodsaverage_by_property - Calculate the average by property value of the target entitiesaggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, mediancount_distinct - Count the distinct values of a property of the target entities
+  count_entities - Count the entities of the target blueprint average_entities - Average the entities of the target blueprint by time periods average_by_property - Calculate the average by property value of the target entities aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median count_distinct - Count the distinct values of a property of the target entities
   Example Usage
   Create a parent blueprint with a child blueprint and an aggregation property to count the parent kids:
   
@@ -300,10 +300,10 @@ See the [Port documentation](https://docs.getport.io/build-your-software-catalog
 
 Supported Methods:
 
-- count_entities - Count the entities of the target blueprint
-- average_entities - Average the entities of the target blueprint by time periods
-- average_by_property - Calculate the average by property value of the target entities
-- aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median
+- count_entities - Count the entities of the target blueprint 
+- average_entities - Average the entities of the target blueprint by time periods 
+- average_by_property - Calculate the average by property value of the target entities 
+- aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median 
 - count_distinct - Count the distinct values of a property of the target entities
 
 ## Example Usage

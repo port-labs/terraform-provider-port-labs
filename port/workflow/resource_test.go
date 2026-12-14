@@ -826,6 +826,226 @@ func TestAccPortWorkflowSummaryNode(t *testing.T) {
 	})
 }
 
+func TestAccPortWorkflowDecisionNode(t *testing.T) {
+	blueprintIdentifier := utils.GenID()
+	workflowIdentifier := utils.GenID()
+
+	config := func(decisionAttributes, targets, connections string) string {
+		return testAccCreateBlueprintConfig(blueprintIdentifier) + fmt.Sprintf(`
+	resource "port_workflow" "decision" {
+		identifier = "%s"
+		title      = "Decision node"
+
+		node {
+			identifier = "trigger"
+			event_trigger {
+				type                 = "ENTITY_UPDATED"
+				blueprint_identifier = port_blueprint.microservice.identifier
+			}
+		}
+
+		node {
+			identifier = "triage"
+			decision {
+				%s
+			}
+		}
+
+		%s
+
+		%s
+	}`, workflowIdentifier, decisionAttributes, targets, connections)
+	}
+
+	triggerConnection := `
+		connections {
+			source_identifier = "trigger"
+			target_identifier = "triage"
+		}`
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      acctest.ProviderConfig + config(`state = "{{ .outputs.trigger.entity.title }}"`, "", triggerConnection),
+				ExpectError: regexp.MustCompile("`questions` is required"),
+			},
+			{
+				Config: acctest.ProviderConfig + config(`
+				state           = "{{ .outputs.trigger.entity.title }}"
+				timeout_minutes = 120
+				questions = {
+					decision = {
+						type         = "boolean"
+						instructions = "Is this request urgent?"
+						criteria = {
+							"true"  = "Urgent"
+							"false" = "Routine"
+						}
+					}
+				}`, `
+		node {
+			identifier = "urgent"
+			webhook {
+				url = "https://example.com/urgent"
+			}
+		}
+
+		node {
+			identifier = "routine"
+			webhook {
+				url = "https://example.com/routine"
+			}
+		}`, triggerConnection+`
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "urgent"
+			source_outlet_identifier = "yes"
+		}
+
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "routine"
+			source_outlet_identifier = "no"
+		}`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.state", "{{ .outputs.trigger.entity.title }}"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.type", "boolean"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.timeout_minutes", "120"),
+				),
+			},
+			{
+				Config: acctest.ProviderConfig + config(`
+				state = "{{ .outputs.trigger.entity.title }}"
+				questions = {
+					decision = {
+						type         = "boolean"
+						instructions = "Is this request urgent?"
+					}
+				}`, `
+		node {
+			identifier = "urgent"
+			webhook {
+				url = "https://example.com/urgent"
+			}
+		}
+
+		node {
+			identifier = "routine"
+			webhook {
+				url = "https://example.com/routine"
+			}
+		}`, triggerConnection+`
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "urgent"
+			source_outlet_identifier = "yes"
+		}
+
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "routine"
+			source_outlet_identifier = "no"
+		}`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.state", "{{ .outputs.trigger.entity.title }}"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.type", "boolean"),
+					resource.TestCheckNoResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.criteria"),
+				),
+			},
+			{
+				Config: acctest.ProviderConfig + config(`
+				state = "{{ .outputs.trigger.entity.title }}"
+				questions = {
+					decision = {
+						type         = "choice"
+						instructions = "Which team owns this request?"
+						criteria = {
+							"platform" = "Platform"
+							"security" = "Security"
+							"data"     = "Data"
+						}
+					}
+				}`, `
+		node {
+			identifier = "platform"
+			webhook {
+				url = "https://example.com/platform"
+			}
+		}
+
+		node {
+			identifier = "security"
+			webhook {
+				url = "https://example.com/security"
+			}
+		}
+
+		node {
+			identifier = "data"
+			webhook {
+				url = "https://example.com/data"
+			}
+		}`, triggerConnection+`
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "platform"
+			source_outlet_identifier = "platform"
+		}
+
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "security"
+			source_outlet_identifier = "security"
+		}
+
+		connections {
+			source_identifier        = "triage"
+			target_identifier        = "data"
+			source_outlet_identifier = "data"
+		}`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.type", "choice"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.criteria.%", "3"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "connections.#", "4"),
+				),
+			},
+			{
+				Config: acctest.ProviderConfig + config(`
+				state_json = jsonencode({ ticket = { id = 1 } })
+				questions = {
+					decision = {
+						type         = "score"
+						instructions = "How urgent is this request?"
+						score_levels = ["low", "medium", "high"]
+					}
+				}`, `
+		node {
+			identifier = "report"
+			webhook {
+				url = "https://example.com/report"
+			}
+		}`, triggerConnection+`
+		connections {
+			source_identifier = "triage"
+			target_identifier = "report"
+		}`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.type", "score"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.questions.decision.score_levels.#", "3"),
+					resource.TestCheckResourceAttr("port_workflow.decision", "node.1.decision.state_json", `{"ticket":{"id":1}}`),
+				),
+			},
+			{
+				ResourceName:      "port_workflow.decision",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
 func testAccSubWorkflowConfig(childIdentifier, parentIdentifier, published, executeWorkflow string) string {
 	return fmt.Sprintf(`
 	resource "port_workflow" "child" {

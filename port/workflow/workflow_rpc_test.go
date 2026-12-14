@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/cli"
+	"github.com/port-labs/terraform-provider-port-labs/v2/internal/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -75,10 +76,8 @@ func requireNoErrorDiagnostics(t testing.TB, diagnostics []*tfprotov6.Diagnostic
 
 func rpcErrorSummaries(diagnostics []*tfprotov6.Diagnostic) []string {
 	var summaries []string
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Severity == tfprotov6.DiagnosticSeverityError {
-			summaries = append(summaries, diagnostic.Summary)
-		}
+	for _, diagnostic := range rpcErrorDiagnostics(diagnostics) {
+		summaries = append(summaries, diagnostic.Summary)
 	}
 	return summaries
 }
@@ -310,6 +309,91 @@ func TestWorkflowRPCReadRoundTripAndNoOpPlan(t *testing.T) {
 	assert.True(t, replanned.Equal(refreshed), "unchanged refreshed workflow did not produce a no-op plan")
 }
 
+// rpcDecisionConfig builds an event-triggered workflow whose decision node asks a
+// choice question about a JSON state and routes each option to its own webhook.
+func rpcDecisionConfig() configObject {
+	return configObject{
+		"identifier": "rpc_decision",
+		"title":      "RPC decision regression",
+		"node": configList{
+			configObject{
+				"identifier":    "trigger",
+				"event_trigger": configObject{"type": consts.EntityCreated, "blueprint_identifier": "service"},
+			},
+			configObject{
+				"identifier": "triage",
+				"decision": configObject{
+					"state_json":      `{"ticket":{"id":1}}`,
+					"timeout_minutes": 120,
+					"questions": configObject{
+						"decision": configObject{
+							"type":         consts.DecisionQuestionChoice,
+							"instructions": "Which team owns this ticket?",
+							"criteria":     configObject{"platform": "Platform", "security": "Security"},
+						},
+					},
+				},
+			},
+			configObject{"identifier": "platform_team", "webhook": configObject{"url": "https://example.invalid/platform"}},
+			configObject{"identifier": "security_team", "webhook": configObject{"url": "https://example.invalid/security"}},
+		},
+		"connections": configList{
+			configObject{"source_identifier": "trigger", "target_identifier": "triage"},
+			configObject{"source_identifier": "triage", "target_identifier": "platform_team", "source_outlet_identifier": "platform"},
+			configObject{"source_identifier": "triage", "target_identifier": "security_team", "source_outlet_identifier": "security"},
+		},
+	}
+}
+
+func TestWorkflowRPCDecisionNodeReadRoundTripAndNoOpPlan(t *testing.T) {
+	ctx := context.Background()
+	var workflow *cli.Workflow
+	gets := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/workflows/rpc_decision" {
+			t.Errorf("unexpected API request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		gets++
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"ok": true, "workflow": workflow}))
+	}))
+	defer api.Close()
+
+	server, resourceType := newWorkflowRPCServer(t, &cli.PortClient{Client: resty.New().SetBaseURL(api.URL), JSONEscapeHTML: true})
+	config := configValue(t, resourceType, rpcDecisionConfig())
+
+	created, err := planResourceChange(t, server, config, tftypes.NewValue(resourceType, nil)).PlannedState.Unmarshal(resourceType)
+	require.NoError(t, err)
+	created, err = tftypes.Transform(created, func(valuePath *tftypes.AttributePath, value tftypes.Value) (tftypes.Value, error) {
+		if valuePath.Equal(tftypes.NewAttributePath().WithAttributeName("id")) {
+			return tftypes.NewValue(value.Type(), "rpc_decision"), nil
+		}
+		return value, nil
+	})
+	require.NoError(t, err)
+
+	schemaResp := &resource.SchemaResponse{}
+	(&WorkflowResource{}).Schema(ctx, resource.SchemaRequest{}, schemaResp)
+	var model WorkflowModel
+	diags := tfsdk.State{Schema: schemaResp.Schema, Raw: created}.Get(ctx, &model)
+	require.False(t, diags.HasError(), diags.Errors())
+	workflow, err = workflowStateToPortBody(ctx, &model)
+	require.NoError(t, err)
+
+	read, err := server.ReadResource(ctx, &tfprotov6.ReadResourceRequest{TypeName: "port_workflow", CurrentState: dynamicValue(t, created)})
+	require.NoError(t, err)
+	requireNoErrorDiagnostics(t, read.Diagnostics)
+	refreshed, err := read.NewState.Unmarshal(resourceType)
+	require.NoError(t, err)
+	require.Equal(t, 1, gets, "refresh must make exactly one API GET")
+
+	replanned, err := planResourceChange(t, server, config, refreshed).PlannedState.Unmarshal(resourceType)
+	require.NoError(t, err)
+	assert.True(t, replanned.Equal(refreshed), "unchanged refreshed decision workflow did not produce a no-op plan")
+}
+
 func rpcSubWorkflowConfig(executeWorkflow configObject) configObject {
 	return rpcSubWorkflowConfigWithTrigger(configObject{}, executeWorkflow)
 }
@@ -442,4 +526,257 @@ func TestWorkflowRPCDatasetPropertyAndPropertyJsonConflict(t *testing.T) {
 
 	delete(rule, "property")
 	assert.Empty(t, rpcErrorSummaries(validateResourceConfig(t, server, configValue(t, resourceType, config))))
+}
+
+// rpcDecisionQuestion returns the question keyed `decision` in the decision node
+// of rpcDecisionConfig, so a case can change it in place.
+func rpcDecisionQuestion(config configObject) configObject {
+	decision := rpcNode(config, 1)["decision"].(configObject)
+	return decision["questions"].(configObject)["decision"].(configObject)
+}
+
+// rpcDecisionWithoutBranching drops the outlet connections, for cases whose
+// question no longer branches.
+func rpcDecisionWithoutBranching(config configObject) {
+	config["connections"] = configList{
+		configObject{"source_identifier": "trigger", "target_identifier": "triage"},
+	}
+}
+
+func rpcErrorDiagnostics(diagnostics []*tfprotov6.Diagnostic) []*tfprotov6.Diagnostic {
+	var errs []*tfprotov6.Diagnostic
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Severity == tfprotov6.DiagnosticSeverityError {
+			errs = append(errs, diagnostic)
+		}
+	}
+	return errs
+}
+
+func TestWorkflowRPCDecisionConnections(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	trigger := configObject{"source_identifier": "trigger", "target_identifier": "triage"}
+	for _, tc := range []struct {
+		name  string
+		score bool
+		edges configList
+		want  []string
+	}{
+		{
+			name: "boolean yes and no outlets accepted",
+			edges: configList{
+				configObject{"source_identifier": "triage", "target_identifier": "platform_team", "source_outlet_identifier": "yes"},
+				configObject{"source_identifier": "triage", "target_identifier": "security_team", "source_outlet_identifier": "no"},
+			},
+		},
+		{
+			name: "boolean connection without outlet",
+			edges: configList{
+				configObject{"source_identifier": "triage", "target_identifier": "platform_team"},
+			},
+			want: []string{"Missing outlet"},
+		},
+		{
+			name: "boolean unknown outlet",
+			edges: configList{
+				configObject{"source_identifier": "triage", "target_identifier": "platform_team", "source_outlet_identifier": "maybe"},
+			},
+			want: []string{"Unknown outlet"},
+		},
+		{
+			name: "boolean fallback rejected",
+			edges: configList{
+				configObject{"source_identifier": "triage", "target_identifier": "platform_team", "fallback": true},
+			},
+			want: []string{"Invalid fallback"},
+		},
+		{
+			name:  "score fallback rejected",
+			score: true,
+			edges: configList{
+				configObject{"source_identifier": "triage", "target_identifier": "platform_team", "fallback": true},
+			},
+			want: []string{"Invalid fallback"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := rpcDecisionConfig()
+			question := rpcDecisionQuestion(config)
+			question["type"] = consts.DecisionQuestionBoolean
+			delete(question, "criteria")
+			if tc.score {
+				question["type"] = consts.DecisionQuestionScore
+				question["score_levels"] = configList{"low", "high"}
+			}
+			config["connections"] = append(configList{trigger}, tc.edges...)
+
+			assert.Equal(t, tc.want, rpcErrorSummaries(validateResourceConfig(t, server, configValue(t, resourceType, config))))
+		})
+	}
+}
+
+func TestWorkflowRPCDecisionUnknownValuesSkipChecks(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	decision := tftypes.NewAttributePath().WithAttributeName("node").WithElementKeyInt(1).WithAttributeName("decision")
+	questions := decision.WithAttributeName("questions")
+	question := questions.WithElementKeyString("decision")
+
+	for name, unknownAt := range map[string]*tftypes.AttributePath{
+		"question type":   question.WithAttributeName("type"),
+		"criteria":        question.WithAttributeName("criteria"),
+		"whole questions": questions,
+		"whole decision":  decision,
+	} {
+		t.Run(name, func(t *testing.T) {
+			value := withUnknownValue(t, configValue(t, resourceType, rpcDecisionConfig()), unknownAt)
+			assert.Empty(t, rpcErrorSummaries(validateResourceConfig(t, server, value)))
+		})
+	}
+
+	// Connections from a node whose outlets are still unknown are not checked at
+	// all, so a connection without an outlet is not reported either.
+	t.Run("criteria unknown skips connection without outlet", func(t *testing.T) {
+		config := rpcDecisionConfig()
+		config["connections"] = configList{
+			configObject{"source_identifier": "trigger", "target_identifier": "triage"},
+			configObject{"source_identifier": "triage", "target_identifier": "platform_team"},
+		}
+		value := withUnknownValue(t, configValue(t, resourceType, config), question.WithAttributeName("criteria"))
+		assert.Empty(t, rpcErrorSummaries(validateResourceConfig(t, server, value)))
+	})
+}
+
+// A boolean question's outlets are yes and no whatever its criteria, so unknown
+// criteria must not hide a connection that is missing its outlet.
+func TestWorkflowRPCDecisionBooleanUnknownCriteriaStillChecksOutlets(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	config := rpcDecisionConfig()
+	rpcDecisionQuestion(config)["type"] = consts.DecisionQuestionBoolean
+	config["connections"] = configList{
+		configObject{"source_identifier": "trigger", "target_identifier": "triage"},
+		configObject{"source_identifier": "triage", "target_identifier": "platform_team"},
+	}
+	criteriaAt := tftypes.NewAttributePath().WithAttributeName("node").WithElementKeyInt(1).
+		WithAttributeName("decision").WithAttributeName("questions").WithElementKeyString("decision").
+		WithAttributeName("criteria")
+
+	value := withUnknownValue(t, configValue(t, resourceType, config), criteriaAt)
+	assert.Equal(t, []string{"Missing outlet"}, rpcErrorSummaries(validateResourceConfig(t, server, value)))
+}
+
+func TestWorkflowRPCDecisionConflictsReportOnce(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	combined := "`criteria` and `score_levels` cannot both be set: use `criteria` for boolean/choice questions and `score_levels` for score questions."
+	scoreLevelsOnly := "`score_levels` can only be set when `type` is `score`."
+	criteriaOnly := "`criteria` can only be set when `type` is `boolean` or `choice`."
+	typePath := tftypes.NewAttributePath().WithAttributeName("node").WithElementKeyInt(1).
+		WithAttributeName("decision").WithAttributeName("questions").WithElementKeyString("decision").
+		WithAttributeName("type")
+
+	for _, tc := range []struct {
+		name        string
+		modify      func(configObject)
+		unknownType bool
+		want        []string
+	}{
+		{
+			name: "choice with criteria and score_levels",
+			modify: func(c configObject) {
+				rpcDecisionQuestion(c)["score_levels"] = configList{"low", "high"}
+			},
+			want: []string{combined},
+		},
+		{
+			name: "score with criteria and score_levels",
+			modify: func(c configObject) {
+				question := rpcDecisionQuestion(c)
+				question["type"] = consts.DecisionQuestionScore
+				question["score_levels"] = configList{"low", "high"}
+				rpcDecisionWithoutBranching(c)
+			},
+			want: []string{combined},
+		},
+		{
+			name: "criteria and score_levels with unknown type",
+			modify: func(c configObject) {
+				rpcDecisionQuestion(c)["score_levels"] = configList{"low", "high"}
+			},
+			unknownType: true,
+			want:        []string{combined},
+		},
+		{
+			name: "score_levels without criteria on boolean",
+			modify: func(c configObject) {
+				question := rpcDecisionQuestion(c)
+				question["type"] = consts.DecisionQuestionBoolean
+				delete(question, "criteria")
+				question["score_levels"] = configList{"low", "high"}
+				rpcDecisionWithoutBranching(c)
+			},
+			want: []string{scoreLevelsOnly},
+		},
+		{
+			name: "criteria without score_levels on score",
+			modify: func(c configObject) {
+				question := rpcDecisionQuestion(c)
+				question["type"] = consts.DecisionQuestionScore
+				rpcDecisionWithoutBranching(c)
+			},
+			want: []string{"`score_levels` is required when `type` is `score`.", criteriaOnly},
+		},
+		{
+			name: "state with state_json",
+			modify: func(c configObject) {
+				rpcNode(c, 1)["decision"].(configObject)["state"] = "{{ .outputs.trigger.entity.title }}"
+			},
+			want: []string{`Attribute "node[1].decision.state_json" cannot be specified when "node[1].decision.state" is specified`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := rpcDecisionConfig()
+			tc.modify(config)
+			value := configValue(t, resourceType, config)
+			if tc.unknownType {
+				value = withUnknownValue(t, value, typePath)
+			}
+
+			var details []string
+			for _, diagnostic := range rpcErrorDiagnostics(validateResourceConfig(t, server, value)) {
+				details = append(details, diagnostic.Detail)
+			}
+			assert.ElementsMatch(t, tc.want, details)
+		})
+	}
+}
+
+func TestWorkflowRPCDecisionScoreLevelsMustBeNonEmpty(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	for _, tc := range []struct {
+		name   string
+		levels configList
+		want   []string
+	}{
+		{name: "non-empty levels accepted", levels: configList{"low", "high"}},
+		{name: "empty level rejected", levels: configList{"low", ""}, want: []string{"Invalid Attribute Value Length"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := rpcDecisionConfig()
+			question := rpcDecisionQuestion(config)
+			question["type"] = consts.DecisionQuestionScore
+			delete(question, "criteria")
+			question["score_levels"] = tc.levels
+			rpcDecisionWithoutBranching(config)
+
+			assert.Equal(t, tc.want, rpcErrorSummaries(validateResourceConfig(t, server, configValue(t, resourceType, config))))
+		})
+	}
+}
+
+func TestWorkflowRPCDecisionCriteriaKeysMustBeNonEmpty(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	config := rpcDecisionConfig()
+	rpcDecisionQuestion(config)["criteria"] = configObject{"": "x", "a": "y"}
+	rpcDecisionWithoutBranching(config)
+
+	assert.Equal(t, []string{"Invalid Attribute Value Length"}, rpcErrorSummaries(validateResourceConfig(t, server, configValue(t, resourceType, config))))
 }

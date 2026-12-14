@@ -42,6 +42,7 @@ var nodeTypeBlockNames = []string{
 	"execute_workflow",
 	"summary",
 	"condition",
+	"decision",
 	"input",
 }
 
@@ -504,6 +505,72 @@ func summaryBlock() schema.Block {
 				Optional: true,
 			},
 			"on_failure":      onFailureAttribute("continue"),
+			"timeout_minutes": timeoutMinutesAttribute(),
+		},
+	}
+}
+
+func decisionBlock() schema.Block {
+	return schema.SingleNestedBlock{
+		MarkdownDescription: "An AI decision node that asks Port AI a yes/no (`boolean`), multiple-choice (`choice`) or `score` question about `state` and continues down the matching outlet. " +
+			"Connections leaving a `boolean` or `choice` decision node must set `source_outlet_identifier` (`yes`/`no`, or the `criteria` keys). `fallback` is not supported.",
+		Attributes: map[string]schema.Attribute{
+			"state": schema.StringAttribute{
+				MarkdownDescription: "The context the AI evaluates the questions against. Accepts text or a JQ template in `{{ }}`. Exactly one of `state` or `state_json` must be set.",
+				Optional:            true,
+				Validators: []validator.String{
+					stringvalidator.LengthAtLeast(1),
+					stringvalidator.ConflictsWith(path.MatchRelative().AtParent().AtName("state_json")),
+				},
+			},
+			"state_json": schema.StringAttribute{
+				MarkdownDescription: "The context the AI evaluates the questions against, as a JSON encoded object. Exactly one of `state` or `state_json` must be set.",
+				Optional:            true,
+				Validators:          []validator.String{jsonObjectValidator()},
+			},
+			"questions": schema.MapNestedAttribute{
+				MarkdownDescription: "The question the node asks, keyed by an identifier. Exactly one question must be set. Use the key `decision`: the API accepts other keys, but Port's workflow builder and the `answers.decision` output reference expect `decision`. Required when the node is declared.",
+				Optional:            true,
+				Validators: []validator.Map{
+					mapvalidator.SizeBetween(1, 1),
+				},
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"type": schema.StringAttribute{
+							MarkdownDescription: "The type of the question: `boolean` routes to the `yes` or `no` outlet, `choice` routes to one outlet per `criteria` key, and `score` picks one of the `score_levels` without branching.",
+							Required:            true,
+							Validators: []validator.String{
+								stringvalidator.OneOf(consts.DecisionQuestionBoolean, consts.DecisionQuestionChoice, consts.DecisionQuestionScore),
+							},
+						},
+						"instructions": schema.StringAttribute{
+							MarkdownDescription: "The question the AI answers.",
+							Required:            true,
+							Validators: []validator.String{
+								stringvalidator.LengthAtLeast(1),
+							},
+						},
+						"criteria": schema.MapAttribute{
+							MarkdownDescription: "For `boolean` questions, the optional description of the `true` and `false` answers (keys `true` and `false`). " +
+								"For `choice` questions, the options keyed by outlet identifier, at least two. Cannot be combined with `score_levels`.",
+							Optional:    true,
+							ElementType: types.StringType,
+							Validators: []validator.Map{
+								mapvalidator.KeysAre(stringvalidator.LengthAtLeast(1)),
+							},
+						},
+						"score_levels": schema.ListAttribute{
+							MarkdownDescription: "For `score` questions, the levels the AI picks from, at least two. Cannot be combined with `criteria`.",
+							Optional:            true,
+							ElementType:         types.StringType,
+							Validators: []validator.List{
+								listvalidator.SizeAtLeast(2),
+								listvalidator.ValueStringsAre(stringvalidator.LengthAtLeast(1)),
+							},
+						},
+					},
+				},
+			},
 			"timeout_minutes": timeoutMinutesAttribute(),
 		},
 	}
@@ -1033,6 +1100,7 @@ func WorkflowBlocks() map[string]schema.Block {
 					"execute_workflow":   executeWorkflowBlock(),
 					"summary":            summaryBlock(),
 					"condition":          conditionBlock(),
+					"decision":           decisionBlock(),
 					"input":              inputBlock(),
 				},
 			},
@@ -1054,14 +1122,14 @@ func WorkflowBlocks() map[string]schema.Block {
 						Optional:            true,
 					},
 					"source_outlet_identifier": schema.StringAttribute{
-						MarkdownDescription: "The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and not allowed for any other node type.",
+						MarkdownDescription: "The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.",
 						Optional:            true,
 						Validators: []validator.String{
 							stringvalidator.ConflictsWith(path.MatchRelative().AtParent().AtName("fallback")),
 						},
 					},
 					"fallback": schema.BoolAttribute{
-						MarkdownDescription: "Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`.",
+						MarkdownDescription: "Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`. Not allowed on connections leaving a `decision` node.",
 						Optional:            true,
 					},
 				},

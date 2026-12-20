@@ -67,6 +67,12 @@ func (r *FolderResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 
+	if f == nil {
+		// Folder no longer exists in the sidebar; remove it from state so it is recreated.
+		resp.State.RemoveResource(ctx)
+		return
+	}
+
 	err = refreshFolderToState(state, f)
 	if err != nil {
 		resp.Diagnostics.AddError("failed to write folder fields to resource", err.Error())

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 )
 
@@ -44,7 +43,8 @@ func (c *PortClient) GetFolder(ctx context.Context, id string) (*Folder, int, er
 		}
 	}
 
-	return nil, http.StatusNotFound, fmt.Errorf("folder with identifier %s not found", id)
+	// The sidebar was fetched successfully but doesn't contain the folder.
+	return nil, resp.StatusCode(), nil
 }
 
 func (c *PortClient) CreateFolder(ctx context.Context, folder *Folder) (*Folder, error) {

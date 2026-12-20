@@ -71,6 +71,7 @@ func (c *PortClient) CreateFolder(ctx context.Context, folder *Folder) (*Folder,
 	if pb.Folder.Identifier != "" {
 		return &pb.Folder, nil
 	}
+
 	return nil, nil
 }
 

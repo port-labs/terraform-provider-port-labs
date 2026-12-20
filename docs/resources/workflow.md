@@ -44,8 +44,8 @@ Required:
 Optional:
 
 - `description` (String) The description of the connection
-- `fallback` (Boolean) Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`.
-- `source_outlet_identifier` (String) The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and not allowed for any other node type.
+- `fallback` (Boolean) Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`. Not allowed on connections leaving a `decision` node.
+- `source_outlet_identifier` (String) The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.
 
 
 <a id="nestedblock--node"></a>
@@ -60,6 +60,7 @@ Optional:
 - `ai` (Block, Optional) An AI node that runs a prompt through Port AI. (see [below for nested schema](#nestedblock--node--ai))
 - `ai_agent` (Block, Optional) An AI agent node that invokes a configured Port AI agent. (see [below for nested schema](#nestedblock--node--ai_agent))
 - `condition` (Block, Optional) A condition node that branches the workflow based on JQ expressions. Connections leaving this node must set `source_outlet_identifier` or `fallback`. (see [below for nested schema](#nestedblock--node--condition))
+- `decision` (Block, Optional) An AI decision node that asks Port AI a yes/no (`boolean`), multiple-choice (`choice`) or `score` question about `state` and continues down the matching outlet. Connections leaving a `boolean` or `choice` decision node must set `source_outlet_identifier` (`yes`/`no`, or the `criteria` keys). `fallback` is not supported. (see [below for nested schema](#nestedblock--node--decision))
 - `description` (String) The description of the node
 - `event_trigger` (Block, Optional) An event trigger node that starts the workflow when an entity event occurs. (see [below for nested schema](#nestedblock--node--event_trigger))
 - `execute_workflow` (Block, Optional) An execute workflow node that starts a run of another workflow through one of its `workflow_trigger` nodes. A workflow cannot execute itself, directly or through other workflows: Port fails such a run when it starts. (see [below for nested schema](#nestedblock--node--execute_workflow))
@@ -153,6 +154,31 @@ Optional:
 - `text` (String) The label text. Supports JQ expressions for dynamic content.
 - `variant` (String) Semantic variant controlling the label color/style. One of `success`, `alert`.
 
+
+
+
+<a id="nestedblock--node--decision"></a>
+### Nested Schema for `node.decision`
+
+Optional:
+
+- `questions` (Attributes Map) The question the node asks, keyed by an identifier. Exactly one question must be set. Use the key `decision`: the API accepts other keys, but Port's workflow builder and the `answers.decision` output reference expect `decision`. Required when the node is declared. (see [below for nested schema](#nestedatt--node--decision--questions))
+- `state` (String) The context the AI evaluates the questions against. Accepts text or a JQ template in `{{ }}`. Exactly one of `state` or `state_json` must be set.
+- `state_json` (String) The context the AI evaluates the questions against, as a JSON encoded object. Exactly one of `state` or `state_json` must be set.
+- `timeout_minutes` (Number) The maximum time in minutes a run of this node may stay open before it times out. Between `60` and `43200` (30 days). When omitted, Port applies its default for this node type.
+
+<a id="nestedatt--node--decision--questions"></a>
+### Nested Schema for `node.decision.questions`
+
+Required:
+
+- `instructions` (String) The question the AI answers.
+- `type` (String) The type of the question: `boolean` routes to the `yes` or `no` outlet, `choice` routes to one outlet per `criteria` key, and `score` picks one of the `score_levels` without branching.
+
+Optional:
+
+- `criteria` (Map of String) For `boolean` questions, the optional description of the `true` and `false` answers (keys `true` and `false`). For `choice` questions, the options keyed by outlet identifier, at least two. Cannot be combined with `score_levels`.
+- `score_levels` (List of String) For `score` questions, the levels the AI picks from, at least two. Cannot be combined with `criteria`.
 
 
 

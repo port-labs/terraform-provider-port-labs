@@ -18,13 +18,8 @@ func validatePlanRules(plan, state *IntegrationModel, isCreate bool, diags *diag
 		)
 	}
 
-	if isCreate && !plan.Config.IsNull() && !plan.Config.IsUnknown() {
-		diags.AddError(
-			"config cannot be set on creation",
-			"Integrations receive default mappings during provisioning. "+
-				"Create the integration first (without config), then add config "+
-				"to your HCL and run 'terraform apply' again to override the defaults.",
-		)
+	if isCreate {
+		appendConfigOnCreateDiagnostics(plan, diags)
 	}
 
 	if !isCreate && !plan.CreatePortResourcesOrigin.Equal(state.CreatePortResourcesOrigin) {

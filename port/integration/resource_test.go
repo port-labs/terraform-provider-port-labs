@@ -384,6 +384,50 @@ func TestPortIntegrationCreatePortResourcesOriginEmpty(t *testing.T) {
 	})
 }
 
+func TestPortIntegrationConfigOnCreateWithEmptyOrigin(t *testing.T) {
+	enableIntegrationBetaFeatures(t)
+
+	installationID := utils.GenID()
+	appType := "kafka"
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: integrationHCL(
+					installationID,
+					appType,
+					`create_port_resources_origin = "Empty"`,
+					integrationMappingConfig,
+				),
+				Check: resource.ComposeTestCheckFunc(
+					integrationDefaultChecks(installationID, appType),
+					resource.TestCheckResourceAttr(integrationResourceName, "create_port_resources_origin", "Empty"),
+				),
+			},
+		},
+	})
+}
+
+func TestPortIntegrationConfigOnCreateWithoutEmptyOriginRejected(t *testing.T) {
+	enableIntegrationBetaFeatures(t)
+
+	installationID := utils.GenID()
+	appType := "kafka"
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      integrationHCL(installationID, appType, integrationMappingConfig),
+				ExpectError: regexp.MustCompile(`config cannot be set on creation`),
+			},
+		},
+	})
+}
+
 func TestPortIntegrationImmutableCreatePortResourcesOrigin(t *testing.T) {
 	enableIntegrationBetaFeatures(t)
 

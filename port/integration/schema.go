@@ -86,7 +86,7 @@ func IntegrationSchema() map[string]schema.Attribute {
 			},
 		},
 		"config": schema.StringAttribute{
-			MarkdownDescription: "Integration mapping and configuration as a JSON string (use `jsonencode`). **Cannot be set on creation** — integrations receive default mappings during provisioning. Add `config` after the initial `terraform apply` to override the defaults.",
+			MarkdownDescription: "Integration mapping and configuration as a JSON string (use `jsonencode`). Cannot be set on creation unless `create_port_resources_origin` is `Empty` (skips default resource and mapping provisioning). Otherwise create first without `config`, then add it on a subsequent apply to override default mappings.",
 			Optional:            true,
 			Computed:            true,
 			PlanModifiers: []planmodifier.String{
@@ -156,12 +156,14 @@ Docs about integrations can be found [here](https://docs.getport.io/integrations
 
 Docs about how to use Port's Terraform provider to create and manage integrations can be found [here](https://docs.getport.io/context-lake/ingestion/ingest-data-into-port/other/iac/terraform/terraform).
 
-## Two-step workflow
+## Config on create
 
-Integrations receive default mappings during provisioning. Because of this, ` + "`config`" + ` **cannot be set when creating** an integration — it would be overwritten. Instead:
+When ` + "`create_port_resources_origin = \"Empty\"`" + `, you can set ` + "`config`" + ` on the first apply (single apply with custom mappings and no Port/Ocean default resources). This is the typical pattern for self-hosted integrations managed entirely in Terraform.
 
-1. **First apply** — create the integration without ` + "`config`" + `. Provisioning sets up default blueprints and mappings.
-2. **Second apply** — add a ` + "`config`" + ` block to your HCL to override the default mappings.
+When ` + "`create_port_resources_origin`" + ` is omitted or ` + "`Port`" + `, Port provisions default blueprints and mappings that can race with a mapping in the create request. Use a **two-step** workflow instead:
+
+1. **First apply** — create the integration without ` + "`config`" + `.
+2. **Second apply** — add ` + "`config`" + ` to override the defaults.
 
 Port Hosted integrations provision asynchronously (` + "`Creating`" + ` → ` + "`Running`" + `). The provider waits for provisioning to complete before continuing. Self-hosted create/update/delete are synchronous.
 
@@ -311,25 +313,13 @@ spec = jsonencode({
 })
 ` + "```" + `
 
-## Self-hosted example — Step 1: Create
-
-Self-hosted integrations run on your own infrastructure and pull their mapping from Port.
+## Self-hosted example — single apply with ` + "`Empty`" + ` and custom mapping
 
 ` + "```hcl" + `
 resource "port_integration" "my_custom_integration" {
-  installation_id = "my-custom-integration-id"
-  title           = "My Custom Integration"
-
-  # config is set on the next apply, after provisioning creates default mappings.
-}
-` + "```" + `
-
-## Self-hosted example — Step 2: Override mappings
-
-` + "```hcl" + `
-resource "port_integration" "my_custom_integration" {
-  installation_id = "my-custom-integration-id"
-  title           = "My Custom Integration"
+  installation_id              = "my-custom-integration-id"
+  title                        = "My Custom Integration"
+  create_port_resources_origin = "Empty"
 
   config = jsonencode({
     createMissingRelatedEntities = true
@@ -365,7 +355,7 @@ The following config properties (` + "`selector.query|entity.mappings.*`" + `) a
 
 ### NOTES:
 
-- ` + "`config`" + ` **cannot be set on creation**. Integrations receive default mappings during provisioning. Create first, then add ` + "`config`" + ` on a subsequent apply.
+- ` + "`config`" + ` cannot be set on creation unless ` + "`create_port_resources_origin = \"Empty\"`" + `. Otherwise use two applies: create without ` + "`config`" + `, then add ` + "`config`" + `.
 - ` + "`create_port_resources_origin`" + ` can only be set on creation. Use ` + "`Empty`" + ` to skip default resource creation, or ` + "`Port`" + ` to create default resources via Port. If omitted, default resources are created.
 - Port Hosted ` + "`spec`" + ` is validated at plan time against the integration type definition in Port.
 - ` + "`status`" + ` reflects async provisioning (` + "`Creating`" + ` → ` + "`Running`" + `) for Port Hosted integrations only.

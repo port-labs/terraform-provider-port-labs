@@ -915,3 +915,38 @@ func TestAccPortAddAndRemovePathFilterFromAggregationProperty(t *testing.T) {
 		},
 	})
 }
+
+func TestAccPortCreateAggregationPropertyCountDistinct(t *testing.T) {
+	parentBlueprintIdentifier := utils.GenID()
+	childBlueprintIdentifier := utils.GenID()
+	config := baseBlueprintsTemplate(parentBlueprintIdentifier, childBlueprintIdentifier) + `
+	resource "port_aggregation_properties" "child_aggregation_properties" {
+		blueprint_identifier = port_blueprint.child_blueprint.identifier
+		properties           = {
+			"distinct_ages" = {
+				target_blueprint_identifier = port_blueprint.parent_blueprint.identifier
+				title                       = "Distinct Ages"
+				icon                        = "Terraform"
+				description                 = "Distinct Ages"
+				method                      = {
+					count_distinct = {
+						property = "age"
+					}
+				}
+			}
+		}
+	}
+`
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_aggregation_properties.child_aggregation_properties", "properties.distinct_ages.method.count_distinct.property", "age"),
+				),
+			},
+		},
+	})
+}

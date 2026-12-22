@@ -81,7 +81,7 @@ func (r *WorkflowResource) ValidateConfig(ctx context.Context, req resource.Vali
 		}
 
 		nodeTypes[identifier] = nodeType
-		if nodeOutlet, decided := nodeOutlets(node); decided {
+		if nodeOutlet, decided := nodeOutlets(node, nodeType); decided {
 			outlets[identifier] = nodeOutlet
 		}
 	}
@@ -203,9 +203,10 @@ func validateTriggerPresence(resp *resource.ValidateConfigResponse, nodeTypes []
 
 // nodeOutlets returns the outlet identifiers a node can leave through. The second
 // result is false when a decision node's outlets cannot be decided yet, because its
-// question type or a choice question's criteria are unknown; connections from such
-// a node are skipped.
-func nodeOutlets(node WorkflowNodeModel) (map[string]bool, bool) {
+// question type or a choice question's criteria are unknown, or the whole block is
+// unknown (a decision node without a decoded block); connections from such a node
+// are skipped.
+func nodeOutlets(node WorkflowNodeModel, nodeType string) (map[string]bool, bool) {
 	identifiers := map[string]bool{}
 	if node.Condition != nil {
 		for _, outlet := range node.Condition.Outlets {
@@ -220,7 +221,7 @@ func nodeOutlets(node WorkflowNodeModel) (map[string]bool, bool) {
 	if node.Decision != nil {
 		return identifiers, decisionOutlets(node.Decision, identifiers)
 	}
-	return identifiers, true
+	return identifiers, nodeType != consts.DecisionNode
 }
 
 // decisionOutlets adds a decision node's outlets to identifiers, like the API: boolean

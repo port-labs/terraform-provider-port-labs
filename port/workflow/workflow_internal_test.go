@@ -798,7 +798,7 @@ func validateNodes(nodes []WorkflowNodeModel, connections []ConnectionModel) dia
 		}
 		nodeType := validateNode(resp, nodePath, node, false)
 		nodeTypes[identifier] = nodeType
-		if nodeOutlet, decided := nodeOutlets(node); decided {
+		if nodeOutlet, decided := nodeOutlets(node, nodeType); decided {
 			outlets[identifier] = nodeOutlet
 		}
 	}
@@ -2296,7 +2296,7 @@ func validateWorkflow(nodes []WorkflowNodeModel, connections []ConnectionModel) 
 		nodeType := validateNode(resp, nodePath, node, false)
 		nodeTypes[node.Identifier.ValueString()] = nodeType
 		declaredTypes = append(declaredTypes, nodeType)
-		if nodeOutlet, decided := nodeOutlets(node); decided {
+		if nodeOutlet, decided := nodeOutlets(node, nodeType); decided {
 			outlets[node.Identifier.ValueString()] = nodeOutlet
 		}
 	}

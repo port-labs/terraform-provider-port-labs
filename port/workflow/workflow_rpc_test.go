@@ -625,6 +625,7 @@ func TestWorkflowRPCDecisionUnknownValuesSkipChecks(t *testing.T) {
 		"question type":   question.WithAttributeName("type"),
 		"criteria":        question.WithAttributeName("criteria"),
 		"whole questions": questions,
+		"whole decision":  tftypes.NewAttributePath().WithAttributeName("node").WithElementKeyInt(1).WithAttributeName("decision"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			value := withUnknownValue(t, configValue(t, resourceType, rpcDecisionConfig()), unknownAt)

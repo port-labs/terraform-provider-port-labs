@@ -46,6 +46,10 @@ var nodeTypeBlockNames = []string{
 	"input",
 }
 
+const workflowSecretNodesCredentialsNote = "Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) " +
+	"may only be added or changed through the API by Port admins or machine users. " +
+	"Configure the provider with admin or machine credentials when Terraform manages those nodes."
+
 const (
 	maxIdentifierLength  = 60
 	maxTitleLength       = 100
@@ -592,7 +596,7 @@ func kafkaBlock() schema.Block {
 
 func webhookBlock() schema.Block {
 	return schema.SingleNestedBlock{
-		MarkdownDescription: "A webhook node that sends an HTTP request.",
+		MarkdownDescription: "A webhook node that sends an HTTP request. " + workflowSecretNodesCredentialsNote,
 		Attributes: map[string]schema.Attribute{
 			"url": schema.StringAttribute{
 				MarkdownDescription: "The URL of the webhook.",
@@ -650,7 +654,7 @@ func webhookBlock() schema.Block {
 
 func integrationActionBlock() schema.Block {
 	return schema.SingleNestedBlock{
-		MarkdownDescription: "An integration action node that invokes an installed integration.",
+		MarkdownDescription: "An integration action node that invokes an installed integration. " + workflowSecretNodesCredentialsNote,
 		Attributes: map[string]schema.Attribute{
 			"installation_id": schema.StringAttribute{
 				MarkdownDescription: "The installation id of the integration.",
@@ -1140,7 +1144,7 @@ func WorkflowBlocks() map[string]schema.Block {
 
 func (r *WorkflowResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Workflow resource for managing Port workflows and their node/connection graph",
+		MarkdownDescription: "Workflow resource for managing Port workflows and their node/connection graph. " + workflowSecretNodesCredentialsNote,
 		Attributes:          WorkflowSchema(),
 		Blocks:              WorkflowBlocks(),
 	}

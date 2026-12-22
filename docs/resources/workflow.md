@@ -3,12 +3,12 @@
 page_title: "port_workflow Resource - port"
 subcategory: ""
 description: |-
-  Workflow resource for managing Port workflows and their node/connection graph
+  Workflow resource for managing Port workflows and their node/connection graph. Nodes that reference organization secrets (for example {{ .secrets.MY_TOKEN }} in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes.
 ---
 
 # port_workflow (Resource)
 
-Workflow resource for managing Port workflows and their node/connection graph
+Workflow resource for managing Port workflows and their node/connection graph. Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes.
 
 
 
@@ -66,7 +66,7 @@ Optional:
 - `execute_workflow` (Block, Optional) An execute workflow node that starts a run of another workflow through one of its `workflow_trigger` nodes. A workflow cannot execute itself, directly or through other workflows: Port fails such a run when it starts. (see [below for nested schema](#nestedblock--node--execute_workflow))
 - `icon` (String) The icon of the node
 - `input` (Block, Optional) An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier`. (see [below for nested schema](#nestedblock--node--input))
-- `integration_action` (Block, Optional) An integration action node that invokes an installed integration. (see [below for nested schema](#nestedblock--node--integration_action))
+- `integration_action` (Block, Optional) An integration action node that invokes an installed integration. Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes. (see [below for nested schema](#nestedblock--node--integration_action))
 - `kafka` (Block, Optional) A Kafka node that publishes a message to the organization's Kafka topic. (see [below for nested schema](#nestedblock--node--kafka))
 - `links` (List of String) Link templates (supporting `{{ .result.field }}` interpolation) evaluated when the node run completes (max 3)
 - `schedule_trigger` (Block, Optional) A schedule trigger node that starts the workflow on a cron schedule. (see [below for nested schema](#nestedblock--node--schedule_trigger))
@@ -76,7 +76,7 @@ Optional:
 - `upsert_entity` (Block, Optional) An upsert entity node that creates or updates an entity in the catalog. (see [below for nested schema](#nestedblock--node--upsert_entity))
 - `variables` (Map of String) Named expressions made available to the node at run time
 - `verbose` (Boolean) When true, the workflow service writes extended per-node run logs
-- `webhook` (Block, Optional) A webhook node that sends an HTTP request. (see [below for nested schema](#nestedblock--node--webhook))
+- `webhook` (Block, Optional) A webhook node that sends an HTTP request. Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes. (see [below for nested schema](#nestedblock--node--webhook))
 - `workflow_trigger` (Block, Optional) A workflow trigger node that lets other workflows execute this workflow through an `execute_workflow` node. The input passed by the calling workflow is available as the output of this node. (see [below for nested schema](#nestedblock--node--workflow_trigger))
 
 <a id="nestedblock--node--ai"></a>

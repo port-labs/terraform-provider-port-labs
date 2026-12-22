@@ -1225,3 +1225,74 @@ func TestAccPortWorkflowExecuteWorkflow(t *testing.T) {
 		},
 	})
 }
+
+func TestAccPortWorkflowWebhookWithOrganizationSecret(t *testing.T) {
+	blueprintIdentifier := utils.GenID()
+	workflowIdentifier := utils.GenID()
+	secretName := utils.GenID()
+
+	config := func(headerValue string) string {
+		return fmt.Sprintf(`
+	%s
+
+	resource "port_organization_secret" "token" {
+		secret_name  = "%s"
+		secret_value = "test-value"
+	}
+
+	resource "port_workflow" "secret_webhook" {
+		identifier = "%s"
+		title      = "Webhook with org secret"
+
+		node {
+			identifier = "trigger"
+			event_trigger {
+				type                 = "ENTITY_UPDATED"
+				blueprint_identifier = port_blueprint.microservice.identifier
+			}
+		}
+
+		node {
+			identifier = "call"
+			webhook {
+				url = "https://example.com/hook"
+				headers = {
+					Authorization = %q
+				}
+			}
+		}
+
+		connections {
+			source_identifier = "trigger"
+			target_identifier = "call"
+		}
+	}
+	`, testAccCreateBlueprintConfig(blueprintIdentifier), secretName, workflowIdentifier, headerValue)
+	}
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.ProviderConfig + config(fmt.Sprintf("Bearer {{ .secrets.%s }}", secretName)),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.secret_webhook", "node.1.webhook.headers.Authorization",
+						fmt.Sprintf("Bearer {{ .secrets.%s }}", secretName)),
+				),
+			},
+			{
+				Config: acctest.ProviderConfig + config(fmt.Sprintf("Bearer {{ .secrets.%s }}-rotated", secretName)),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.secret_webhook", "node.1.webhook.headers.Authorization",
+						fmt.Sprintf("Bearer {{ .secrets.%s }}-rotated", secretName)),
+				),
+			},
+			{
+				ResourceName:      "port_workflow.secret_webhook",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}

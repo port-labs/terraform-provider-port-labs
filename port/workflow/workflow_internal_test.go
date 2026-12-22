@@ -796,8 +796,11 @@ func validateNodes(nodes []WorkflowNodeModel, connections []ConnectionModel) dia
 		if _, duplicate := nodeTypes[identifier]; duplicate {
 			resp.Diagnostics.AddAttributeError(nodePath.AtName("identifier"), "Duplicate node identifier", identifier)
 		}
-		nodeTypes[identifier] = validateNode(resp, nodePath, node, false)
-		outlets[identifier] = nodeOutlets(node)
+		nodeType := validateNode(resp, nodePath, node, false)
+		nodeTypes[identifier] = nodeType
+		if nodeOutlet, decided := nodeOutlets(node, nodeType); decided {
+			outlets[identifier] = nodeOutlet
+		}
 	}
 	validateConnections(resp, connections, nodeTypes, outlets, true)
 
@@ -852,6 +855,37 @@ func conditionNode(identifier string, outletIdentifiers ...string) WorkflowNodeM
 	return WorkflowNodeModel{
 		Identifier: types.StringValue(identifier),
 		Condition:  &ConditionModel{Outlets: outlets},
+	}
+}
+
+func stringMap(values map[string]string) types.Map {
+	elements := make(map[string]attr.Value, len(values))
+	for k, v := range values {
+		elements[k] = types.StringValue(v)
+	}
+	return types.MapValueMust(types.StringType, elements)
+}
+
+func booleanDecisionQuestion(criteria map[string]string) DecisionQuestionModel {
+	question := DecisionQuestionModel{
+		Type:         types.StringValue(consts.DecisionQuestionBoolean),
+		Instructions: types.StringValue("Is it urgent?"),
+		Criteria:     types.MapNull(types.StringType),
+		ScoreLevels:  types.ListNull(types.StringType),
+	}
+	if criteria != nil {
+		question.Criteria = stringMap(criteria)
+	}
+	return question
+}
+
+func decisionNode(identifier string, question DecisionQuestionModel) WorkflowNodeModel {
+	return WorkflowNodeModel{
+		Identifier: types.StringValue(identifier),
+		Decision: &DecisionModel{
+			State:     types.StringValue("{{ .outputs.ticket }}"),
+			Questions: map[string]DecisionQuestionModel{"decision": question},
+		},
 	}
 }
 
@@ -956,6 +990,62 @@ func TestValidateNodeRequiredAttributes(t *testing.T) {
 		"input without user inputs": {
 			node:    WorkflowNodeModel{Identifier: types.StringValue("approval"), Input: &InputModel{}},
 			summary: "Missing required block",
+		},
+		"decision without state": {
+			node: WorkflowNodeModel{
+				Identifier: types.StringValue("triage"),
+				Decision: &DecisionModel{
+					Questions: map[string]DecisionQuestionModel{"decision": booleanDecisionQuestion(nil)},
+				},
+			},
+			summary: "Missing required attribute",
+		},
+		"decision without questions": {
+			node: WorkflowNodeModel{
+				Identifier: types.StringValue("triage"),
+				Decision:   &DecisionModel{State: types.StringValue("text")},
+			},
+			summary: "Missing required attribute",
+		},
+		"choice with one option": {
+			node: decisionNode("triage", DecisionQuestionModel{
+				Type:         types.StringValue(consts.DecisionQuestionChoice),
+				Instructions: types.StringValue("Which team?"),
+				Criteria:     stringMap(map[string]string{"platform": "Platform"}),
+				ScoreLevels:  types.ListNull(types.StringType),
+			}),
+			summary: "Invalid criteria",
+		},
+		"score without score_levels": {
+			node: decisionNode("triage", DecisionQuestionModel{
+				Type:         types.StringValue(consts.DecisionQuestionScore),
+				Instructions: types.StringValue("How urgent?"),
+				Criteria:     types.MapNull(types.StringType),
+				ScoreLevels:  types.ListNull(types.StringType),
+			}),
+			summary: "Missing required attribute",
+		},
+		"boolean with unknown criteria key": {
+			node:    decisionNode("triage", booleanDecisionQuestion(map[string]string{"maybe": "Perhaps"})),
+			summary: "Unknown criteria key",
+		},
+		"score with criteria": {
+			node: decisionNode("triage", DecisionQuestionModel{
+				Type:         types.StringValue(consts.DecisionQuestionScore),
+				Instructions: types.StringValue("How urgent?"),
+				Criteria:     stringMap(map[string]string{"low": "Low"}),
+				ScoreLevels:  stringList("low", "high"),
+			}),
+			summary: "Invalid attribute combination",
+		},
+		"choice with score_levels": {
+			node: decisionNode("triage", DecisionQuestionModel{
+				Type:         types.StringValue(consts.DecisionQuestionChoice),
+				Instructions: types.StringValue("Which team?"),
+				Criteria:     stringMap(map[string]string{"platform": "Platform", "security": "Security"}),
+				ScoreLevels:  stringList("low", "high"),
+			}),
+			summary: "Invalid attribute combination",
 		},
 	}
 
@@ -1497,6 +1587,172 @@ func TestValidateConditionNodeRejectsRepeatedOutlet(t *testing.T) {
 	assert.Contains(t, errorSummaries(validateNodes(nodes, connections)), "Duplicate connection source")
 }
 
+func TestValidateDecisionConnections(t *testing.T) {
+	booleanNodes := []WorkflowNodeModel{
+		eventTriggerNode("trigger"),
+		decisionNode("triage", booleanDecisionQuestion(nil)),
+		webhookNode("a"),
+		webhookNode("b"),
+	}
+	choiceNodes := []WorkflowNodeModel{
+		eventTriggerNode("trigger"),
+		decisionNode("triage", DecisionQuestionModel{
+			Type:         types.StringValue(consts.DecisionQuestionChoice),
+			Instructions: types.StringValue("Which team?"),
+			Criteria:     stringMap(map[string]string{"platform": "Platform", "security": "Security", "data": "Data"}),
+			ScoreLevels:  types.ListNull(types.StringType),
+		}),
+		webhookNode("platform"),
+		webhookNode("security"),
+		webhookNode("data"),
+	}
+	scoreNodes := []WorkflowNodeModel{
+		eventTriggerNode("trigger"),
+		decisionNode("triage", DecisionQuestionModel{
+			Type:         types.StringValue(consts.DecisionQuestionScore),
+			Instructions: types.StringValue("How urgent?"),
+			Criteria:     types.MapNull(types.StringType),
+			ScoreLevels:  stringList("low", "high"),
+		}),
+		webhookNode("a"),
+		webhookNode("b"),
+	}
+
+	connect := func(source, target, outlet string, fallback bool) ConnectionModel {
+		connection := ConnectionModel{
+			SourceIdentifier: types.StringValue(source),
+			TargetIdentifier: types.StringValue(target),
+			Fallback:         types.BoolValue(fallback),
+		}
+		if outlet != "" {
+			connection.SourceOutletIdentifier = types.StringValue(outlet)
+		}
+		return connection
+	}
+
+	tests := map[string]struct {
+		nodes       []WorkflowNodeModel
+		connections []ConnectionModel
+		summaries   []string
+	}{
+		"boolean yes and no outlets accepted": {
+			nodes: booleanNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "yes", false),
+				connect("triage", "b", "no", false),
+			},
+		},
+		"boolean connection without outlet": {
+			nodes: booleanNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "", false),
+			},
+			summaries: []string{"Missing outlet"},
+		},
+		"boolean unknown outlet": {
+			nodes: booleanNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "maybe", false),
+			},
+			summaries: []string{"Unknown outlet"},
+		},
+		"boolean fallback rejected": {
+			nodes: booleanNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "", true),
+			},
+			summaries: []string{"Invalid fallback"},
+		},
+		"choice outlets are the criteria keys": {
+			nodes: choiceNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "platform", "platform", false),
+				connect("triage", "security", "security", false),
+				connect("triage", "data", "data", false),
+			},
+		},
+		"choice outlet not in criteria": {
+			nodes: choiceNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "platform", "legal", false),
+			},
+			summaries: []string{"Unknown outlet"},
+		},
+		"choice repeated outlet": {
+			nodes: choiceNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "platform", "platform", false),
+				connect("triage", "security", "platform", false),
+			},
+			summaries: []string{"Duplicate connection source"},
+		},
+		"score single plain connection accepted": {
+			nodes: scoreNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "", false),
+			},
+		},
+		"score connection with outlet rejected": {
+			nodes: scoreNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "yes", false),
+			},
+			summaries: []string{"Invalid connection"},
+		},
+		"score second outgoing connection rejected": {
+			nodes: scoreNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "", false),
+				connect("triage", "b", "", false),
+			},
+			summaries: []string{"Duplicate connection source"},
+		},
+		"score fallback rejected": {
+			nodes: scoreNodes,
+			connections: []ConnectionModel{
+				connect("trigger", "triage", "", false),
+				connect("triage", "a", "", true),
+			},
+			summaries: []string{"Invalid fallback"},
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			diags := validateNodes(test.nodes, test.connections)
+			assert.ElementsMatch(t, test.summaries, errorSummaries(diags))
+		})
+	}
+}
+
+func TestValidateBooleanCriteriaAcceptsTrueAndFalseKeys(t *testing.T) {
+	for name, criteria := range map[string]map[string]string{
+		"both keys": {"true": "Urgent", "false": "Routine"},
+		"true only": {"true": "Urgent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			nodes := []WorkflowNodeModel{
+				eventTriggerNode("trigger"),
+				decisionNode("triage", booleanDecisionQuestion(criteria)),
+			}
+			connections := []ConnectionModel{
+				{SourceIdentifier: types.StringValue("trigger"), TargetIdentifier: types.StringValue("triage")},
+			}
+			assert.Empty(t, errorSummaries(validateNodes(nodes, connections)))
+		})
+	}
+}
+
 func TestUpsertMappingTeamIsStringArray(t *testing.T) {
 	ctx := context.Background()
 
@@ -1573,6 +1829,7 @@ func TestEveryNodeTypeSerializesItsConfigType(t *testing.T) {
 			},
 		}, consts.AIAgent},
 		"condition": {"condition", conditionNode("n", "ok"), consts.ConditionNode},
+		"decision":  {"decision", decisionNode("n", booleanDecisionQuestion(nil)), consts.DecisionNode},
 		"input": {"input", WorkflowNodeModel{
 			Identifier: types.StringValue("n"),
 			Input: &InputModel{
@@ -2039,7 +2296,9 @@ func validateWorkflow(nodes []WorkflowNodeModel, connections []ConnectionModel) 
 		nodeType := validateNode(resp, nodePath, node, false)
 		nodeTypes[node.Identifier.ValueString()] = nodeType
 		declaredTypes = append(declaredTypes, nodeType)
-		outlets[node.Identifier.ValueString()] = nodeOutlets(node)
+		if nodeOutlet, decided := nodeOutlets(node, nodeType); decided {
+			outlets[node.Identifier.ValueString()] = nodeOutlet
+		}
 	}
 
 	validateTriggerPresence(resp, declaredTypes)
@@ -2540,6 +2799,11 @@ func nodeTimeoutCases() []nodeTimeoutCase {
 				return WorkflowNodeModel{Condition: &ConditionModel{TimeoutMinutes: v}}
 			},
 			func(n WorkflowNodeModel) types.Int64 { return n.Condition.TimeoutMinutes }},
+		{"decision", consts.DecisionNode, true,
+			func(v types.Int64) WorkflowNodeModel {
+				return WorkflowNodeModel{Decision: &DecisionModel{TimeoutMinutes: v}}
+			},
+			func(n WorkflowNodeModel) types.Int64 { return n.Decision.TimeoutMinutes }},
 		{"input", consts.InputNode, true,
 			func(v types.Int64) WorkflowNodeModel { return WorkflowNodeModel{Input: &InputModel{TimeoutMinutes: v}} },
 			func(n WorkflowNodeModel) types.Int64 { return n.Input.TimeoutMinutes }},
@@ -2895,4 +3159,192 @@ func TestDatasetRulePropertyJsonMustBeAnObject(t *testing.T) {
 		_, err := datasetRuleToBody(DatasetRuleModel{PropertyJson: types.StringValue(invalid), Operator: types.StringValue("=")})
 		assert.Error(t, err, invalid)
 	}
+}
+
+func TestWorkflowStateToPortBodyDecision(t *testing.T) {
+	ctx := context.Background()
+	const state = "{{ .outputs.ticket }}"
+	tests := map[string]struct {
+		node     WorkflowNodeModel
+		expected string
+	}{
+		"boolean with criteria": {
+			node: WorkflowNodeModel{
+				Identifier: types.StringValue("triage"),
+				Decision: &DecisionModel{
+					State:          types.StringValue(state),
+					TimeoutMinutes: types.Int64Value(120),
+					Questions: map[string]DecisionQuestionModel{
+						"decision": booleanDecisionQuestion(map[string]string{"true": "Urgent", "false": "Routine"}),
+					},
+				},
+			},
+			expected: `{"type":"DECISION","state":"{{ .outputs.ticket }}","timeoutMinutes":120,
+				"questions":{"decision":{"type":"boolean","instructions":"Is it urgent?",
+				"criteria":{"true":"Urgent","false":"Routine"}}}}`,
+		},
+		"boolean without criteria omits the key": {
+			node:     decisionNode("triage", booleanDecisionQuestion(nil)),
+			expected: `{"type":"DECISION","state":"{{ .outputs.ticket }}","questions":{"decision":{"type":"boolean","instructions":"Is it urgent?"}}}`,
+		},
+		"choice": {
+			node: decisionNode("triage", DecisionQuestionModel{
+				Type:         types.StringValue(consts.DecisionQuestionChoice),
+				Instructions: types.StringValue("Which team?"),
+				Criteria:     stringMap(map[string]string{"platform": "Platform", "security": "Security", "data": "Data"}),
+				ScoreLevels:  types.ListNull(types.StringType),
+			}),
+			expected: `{"type":"DECISION","state":"{{ .outputs.ticket }}","questions":{"decision":{"type":"choice","instructions":"Which team?",
+				"criteria":{"platform":"Platform","security":"Security","data":"Data"}}}}`,
+		},
+		"score sends score levels as criteria array": {
+			node: decisionNode("triage", DecisionQuestionModel{
+				Type:         types.StringValue(consts.DecisionQuestionScore),
+				Instructions: types.StringValue("How urgent?"),
+				Criteria:     types.MapNull(types.StringType),
+				ScoreLevels:  stringList("low", "medium", "high"),
+			}),
+			expected: `{"type":"DECISION","state":"{{ .outputs.ticket }}","questions":{"decision":{"type":"score","instructions":"How urgent?",
+				"criteria":["low","medium","high"]}}}`,
+		},
+		"state_json is sent as an object": {
+			node: WorkflowNodeModel{
+				Identifier: types.StringValue("triage"),
+				Decision: &DecisionModel{
+					StateJson: types.StringValue(`{"ticket":{"id":1}}`),
+					Questions: map[string]DecisionQuestionModel{"decision": booleanDecisionQuestion(nil)},
+				},
+			},
+			expected: `{"type":"DECISION","state":{"ticket":{"id":1}},"questions":{"decision":{"type":"boolean","instructions":"Is it urgent?"}}}`,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			w, err := workflowStateToPortBody(ctx, &WorkflowModel{
+				Identifier: types.StringValue("wf"),
+				Nodes:      []WorkflowNodeModel{test.node},
+			})
+			require.NoError(t, err)
+			require.Len(t, w.Nodes, 1)
+
+			raw, err := json.Marshal(w.Nodes[0].Config)
+			require.NoError(t, err)
+			assert.JSONEq(t, test.expected, string(raw))
+		})
+	}
+}
+
+func TestRefreshWorkflowStateDecisionRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	r := &WorkflowResource{portClient: &cli.PortClient{JSONEscapeHTML: true}}
+
+	tests := map[string]WorkflowNodeModel{
+		"object state": {
+			Identifier: types.StringValue("triage"),
+			Decision: &DecisionModel{
+				StateJson:      types.StringValue(`{"ticket":{"id":1}}`),
+				TimeoutMinutes: types.Int64Value(120),
+				Questions:      map[string]DecisionQuestionModel{"decision": booleanDecisionQuestion(nil)},
+			},
+		},
+		"boolean without criteria stays null": {
+			Identifier: types.StringValue("triage"),
+			Decision: &DecisionModel{
+				State:     types.StringValue("{{ .outputs.ticket }}"),
+				Questions: map[string]DecisionQuestionModel{"decision": booleanDecisionQuestion(nil)},
+			},
+		},
+		"boolean criteria map": {
+			Identifier: types.StringValue("triage"),
+			Decision: &DecisionModel{
+				State: types.StringValue("{{ .outputs.ticket }}"),
+				Questions: map[string]DecisionQuestionModel{
+					"decision": booleanDecisionQuestion(map[string]string{"true": "Urgent", "false": "Routine"}),
+				},
+			},
+		},
+		"choice criteria map": {
+			Identifier: types.StringValue("triage"),
+			Decision: &DecisionModel{
+				State: types.StringValue("{{ .outputs.ticket }}"),
+				Questions: map[string]DecisionQuestionModel{"decision": {
+					Type:         types.StringValue(consts.DecisionQuestionChoice),
+					Instructions: types.StringValue("Which team?"),
+					Criteria:     stringMap(map[string]string{"platform": "Platform", "security": "Security"}),
+					ScoreLevels:  types.ListNull(types.StringType),
+				}},
+			},
+		},
+		"score levels array": {
+			Identifier: types.StringValue("triage"),
+			Decision: &DecisionModel{
+				StateJson: types.StringValue(`{"ticket":{"id":1}}`),
+				Questions: map[string]DecisionQuestionModel{"decision": {
+					Type:         types.StringValue(consts.DecisionQuestionScore),
+					Instructions: types.StringValue("How urgent?"),
+					Criteria:     types.MapNull(types.StringType),
+					ScoreLevels:  stringList("low", "medium", "high"),
+				}},
+			},
+		},
+	}
+
+	for name, node := range tests {
+		t.Run(name, func(t *testing.T) {
+			w, err := workflowStateToPortBody(ctx, &WorkflowModel{
+				Identifier: types.StringValue("wf"),
+				Nodes:      []WorkflowNodeModel{node},
+			})
+			require.NoError(t, err)
+
+			raw, err := json.Marshal(w)
+			require.NoError(t, err)
+			var apiWorkflow cli.Workflow
+			require.NoError(t, json.Unmarshal(raw, &apiWorkflow))
+
+			state := &WorkflowModel{Identifier: types.StringValue("wf")}
+			require.NoError(t, r.refreshWorkflowState(ctx, state, &apiWorkflow))
+			require.Len(t, state.Nodes, 1)
+			assert.Equal(t, node.Decision, state.Nodes[0].Decision)
+		})
+	}
+}
+
+func TestRefreshWorkflowStateDecisionStateJsonPrefersEquivalentPrior(t *testing.T) {
+	ctx := context.Background()
+	r := &WorkflowResource{portClient: &cli.PortClient{JSONEscapeHTML: true}}
+
+	refresh := func(t *testing.T, prior string, apiState map[string]any) types.String {
+		state := &WorkflowModel{
+			Identifier: types.StringValue("wf"),
+			Nodes: []WorkflowNodeModel{{
+				Identifier: types.StringValue("triage"),
+				Decision:   &DecisionModel{StateJson: types.StringValue(prior)},
+			}},
+		}
+		err := r.refreshWorkflowState(ctx, state, &cli.Workflow{
+			Identifier: "wf",
+			Nodes: []cli.WorkflowNode{{
+				Identifier: "triage",
+				Config:     cli.WorkflowNodeConfig{Type: consts.DecisionNode, State: apiState},
+			}},
+		})
+		require.NoError(t, err)
+		require.Len(t, state.Nodes, 1)
+		require.NotNil(t, state.Nodes[0].Decision)
+		return state.Nodes[0].Decision.StateJson
+	}
+
+	apiState := map[string]any{"ticket": map[string]any{"id": float64(1), "tags": []any{"a", "b"}}}
+
+	t.Run("equivalent prior formatting is preserved", func(t *testing.T) {
+		prior := `{"ticket": {"tags": ["a", "b"], "id": 1}}`
+		assert.Equal(t, types.StringValue(prior), refresh(t, prior, apiState))
+	})
+
+	t.Run("genuinely different API value is taken", func(t *testing.T) {
+		prior := `{"ticket":{"id":2}}`
+		assert.Equal(t, types.StringValue(`{"ticket":{"id":1,"tags":["a","b"]}}`), refresh(t, prior, apiState))
+	})
 }

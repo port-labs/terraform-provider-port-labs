@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -80,7 +81,9 @@ func (r *WorkflowResource) ValidateConfig(ctx context.Context, req resource.Vali
 		}
 
 		nodeTypes[identifier] = nodeType
-		outlets[identifier] = nodeOutlets(node)
+		if nodeOutlet, decided := nodeOutlets(node, nodeType); decided {
+			outlets[identifier] = nodeOutlet
+		}
 	}
 
 	if typesKnown {
@@ -151,6 +154,7 @@ var nodeTypeByBlock = map[string]string{
 	"summary":            consts.Summary,
 	"condition":          consts.ConditionNode,
 	"input":              consts.InputNode,
+	"decision":           consts.DecisionNode,
 }
 
 // declaredNodeTypeBlocks lists the node config blocks that are not null,
@@ -197,7 +201,12 @@ func validateTriggerPresence(resp *resource.ValidateConfigResponse, nodeTypes []
 	)
 }
 
-func nodeOutlets(node WorkflowNodeModel) map[string]bool {
+// nodeOutlets returns the outlet identifiers a node can leave through. The second
+// result is false when a decision node's outlets cannot be decided yet, because its
+// question type or a choice question's criteria are unknown, or the whole block is
+// unknown (a decision node without a decoded block); connections from such a node
+// are skipped.
+func nodeOutlets(node WorkflowNodeModel, nodeType string) (map[string]bool, bool) {
 	identifiers := map[string]bool{}
 	if node.Condition != nil {
 		for _, outlet := range node.Condition.Outlets {
@@ -209,7 +218,37 @@ func nodeOutlets(node WorkflowNodeModel) map[string]bool {
 			identifiers[outlet.Identifier.ValueString()] = true
 		}
 	}
-	return identifiers
+	if node.Decision != nil {
+		return identifiers, decisionOutlets(node.Decision, identifiers)
+	}
+	return identifiers, nodeType != consts.DecisionNode
+}
+
+// decisionOutlets adds a decision node's outlets to identifiers, like the API: boolean
+// questions leave through yes and no, choice questions through their criteria keys, and
+// a score question does not branch.
+func decisionOutlets(decision *DecisionModel, identifiers map[string]bool) (decided bool) {
+	if len(decision.Questions) != 1 {
+		return false
+	}
+	for _, question := range decision.Questions {
+		if question.Type.IsUnknown() {
+			return false
+		}
+		switch question.Type.ValueString() {
+		case consts.DecisionQuestionBoolean:
+			identifiers[consts.DecisionOutletYes] = true
+			identifiers[consts.DecisionOutletNo] = true
+		case consts.DecisionQuestionChoice:
+			if question.Criteria.IsUnknown() {
+				return false
+			}
+			for option := range question.Criteria.Elements() {
+				identifiers[option] = true
+			}
+		}
+	}
+	return true
 }
 
 func validateNode(resp *resource.ValidateConfigResponse, nodePath path.Path, node WorkflowNodeModel, hasUnknownValues bool) string {
@@ -334,6 +373,10 @@ func validateNode(resp *resource.ValidateConfigResponse, nodePath path.Path, nod
 			"`summary` is required for a `summary` node.")
 		return consts.Summary
 
+	case node.Decision != nil:
+		validateDecision(resp, nodePath.AtName("decision"), node.Decision, hasUnknownValues)
+		return consts.DecisionNode
+
 	case node.Condition != nil:
 		blockPath := nodePath.AtName("condition")
 		seenOutlets := map[string]bool{}
@@ -417,6 +460,88 @@ func validateNode(resp *resource.ValidateConfigResponse, nodePath path.Path, nod
 	return ""
 }
 
+func validateDecision(resp *resource.ValidateConfigResponse, blockPath path.Path, decision *DecisionModel, hasUnknownValues bool) {
+	// Setting both `state` and `state_json` is rejected by the schema's ConflictsWith.
+	if !decision.State.IsUnknown() && !decision.StateJson.IsUnknown() && decision.State.IsNull() && decision.StateJson.IsNull() {
+		resp.Diagnostics.AddAttributeError(
+			blockPath,
+			"Missing required attribute",
+			"`state` or `state_json` is required for a `decision` node.",
+		)
+	}
+
+	if len(decision.Questions) == 0 {
+		if !hasUnknownValues {
+			resp.Diagnostics.AddAttributeError(
+				blockPath.AtName("questions"),
+				"Missing required attribute",
+				"`questions` is required for a `decision` node.",
+			)
+		}
+		return
+	}
+
+	names := make([]string, 0, len(decision.Questions))
+	for name := range decision.Questions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		question := decision.Questions[name]
+		questionPath := blockPath.AtName("questions").AtMapKey(name)
+		// An unknown value still means the attribute is set, so this holds whatever the type is.
+		bothSet := !question.Criteria.IsNull() && !question.ScoreLevels.IsNull()
+		if bothSet {
+			resp.Diagnostics.AddAttributeError(
+				questionPath,
+				"Invalid attribute combination",
+				"`criteria` and `score_levels` cannot both be set: use `criteria` for boolean/choice questions and `score_levels` for score questions.",
+			)
+		}
+		if question.Type.IsUnknown() {
+			continue
+		}
+
+		switch question.Type.ValueString() {
+		case consts.DecisionQuestionBoolean:
+			if !question.Criteria.IsUnknown() {
+				for option := range question.Criteria.Elements() {
+					if option != "true" && option != "false" {
+						resp.Diagnostics.AddAttributeError(
+							questionPath.AtName("criteria"),
+							"Unknown criteria key",
+							fmt.Sprintf("`criteria` of a `boolean` question only supports the keys `true` and `false`, not %q.", option),
+						)
+					}
+				}
+			}
+
+		case consts.DecisionQuestionChoice:
+			if !question.Criteria.IsUnknown() && len(question.Criteria.Elements()) < 2 {
+				resp.Diagnostics.AddAttributeError(
+					questionPath.AtName("criteria"),
+					"Invalid criteria",
+					"`criteria` must have at least two options when `type` is `choice`.",
+				)
+			}
+
+		case consts.DecisionQuestionScore:
+			requireSet(resp, questionPath.AtName("score_levels"), question.ScoreLevels,
+				"`score_levels` is required when `type` is `score`.")
+			if !bothSet {
+				rejectSet(resp, questionPath.AtName("criteria"), question.Criteria,
+					"`criteria` can only be set when `type` is `boolean` or `choice`.")
+			}
+		}
+
+		if question.Type.ValueString() != consts.DecisionQuestionScore && !bothSet {
+			rejectSet(resp, questionPath.AtName("score_levels"), question.ScoreLevels,
+				"`score_levels` can only be set when `type` is `score`.")
+		}
+	}
+}
+
 func validateSlackNotification(resp *resource.ValidateConfigResponse, notificationPath path.Path, notification NotificationModel) {
 	webhookAttributes := []struct {
 		name  string
@@ -453,14 +578,10 @@ func validateStatusLabels(resp *resource.ValidateConfigResponse, outletPath path
 }
 
 func validateConnections(resp *resource.ValidateConfigResponse, connections []ConnectionModel, nodeTypes map[string]string, outlets map[string]map[string]bool, identifiersKnown bool) {
-	multipleOutletTypes := map[string]bool{
-		consts.ConditionNode: true,
-		consts.InputNode:     true,
-	}
-
-	// Only condition and input nodes may have several outgoing connections, and
-	// each must leave through a distinct outlet. Every other node is limited to a
-	// single outgoing connection, so fan-out has to go through a branching node.
+	// Only branching nodes (condition, input, and boolean or choice decision nodes)
+	// may have several outgoing connections, and each must leave through a distinct
+	// outlet. Every other node is limited to a single outgoing connection, so fan-out
+	// has to go through a branching node.
 	seenSources := map[string]bool{}
 
 	for i, connection := range connections {
@@ -493,9 +614,24 @@ func validateConnections(resp *resource.ValidateConfigResponse, connections []Co
 		if !known {
 			continue
 		}
+		sourceOutlets, decided := outlets[source]
+		if !decided {
+			continue
+		}
+		branches := sourceType == consts.ConditionNode || sourceType == consts.InputNode ||
+			(sourceType == consts.DecisionNode && len(sourceOutlets) > 0)
 
 		hasOutlet := !connection.SourceOutletIdentifier.IsNull() && !connection.SourceOutletIdentifier.IsUnknown()
 		hasFallback := connection.Fallback.ValueBool()
+
+		if hasFallback && sourceType == consts.DecisionNode {
+			resp.Diagnostics.AddAttributeError(
+				connectionPath.AtName("fallback"),
+				"Invalid fallback",
+				"`fallback` is not supported for connections leaving a `decision` node: AI always selects an outlet.",
+			)
+			continue
+		}
 
 		if hasOutlet && len(outlets[source]) > 0 && !outlets[source][connection.SourceOutletIdentifier.ValueString()] {
 			resp.Diagnostics.AddAttributeError(
@@ -506,24 +642,28 @@ func validateConnections(resp *resource.ValidateConfigResponse, connections []Co
 		}
 
 		sourceKey := source
-		if multipleOutletTypes[sourceType] {
+		if branches {
 			sourceKey = fmt.Sprintf("%s\x00%s\x00%t", source, connection.SourceOutletIdentifier.ValueString(), hasFallback)
 		}
 		if seenSources[sourceKey] {
 			detail := fmt.Sprintf("Node %q already has an outgoing connection. A %q node supports only one.", source, sourceType)
-			if multipleOutletTypes[sourceType] {
+			if branches {
 				detail = fmt.Sprintf("Node %q already has an outgoing connection using this outlet. Each connection leaving a %q node must use a distinct outlet.", source, sourceType)
 			}
 			resp.Diagnostics.AddAttributeError(connectionPath, "Duplicate connection source", detail)
 		}
 		seenSources[sourceKey] = true
 
-		if multipleOutletTypes[sourceType] {
+		if branches {
 			if !hasOutlet && !hasFallback {
+				detail := fmt.Sprintf("Connections leaving a %q node must set `source_outlet_identifier` or `fallback`.", sourceType)
+				if sourceType == consts.DecisionNode {
+					detail = "Connections leaving a `decision` node must set `source_outlet_identifier`."
+				}
 				resp.Diagnostics.AddAttributeError(
 					connectionPath.AtName("source_outlet_identifier"),
 					"Missing outlet",
-					fmt.Sprintf("Connections leaving a %q node must set `source_outlet_identifier` or `fallback`.", sourceType),
+					detail,
 				)
 			}
 			if hasFallback && sourceType == consts.InputNode {

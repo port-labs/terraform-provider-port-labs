@@ -104,6 +104,10 @@ type WorkflowNodeConfig struct {
 	// SUMMARY
 	Summary *string `json:"summary,omitempty"`
 
+	// DECISION. Questions is keyed by question identifier.
+	State     any                                 `json:"state,omitempty"`
+	Questions map[string]WorkflowDecisionQuestion `json:"questions,omitempty"`
+
 	// Shared by most invocation node types.
 	OnFailure *string `json:"onFailure,omitempty"`
 
@@ -114,6 +118,14 @@ type WorkflowTriggerEvent struct {
 	Type                string  `json:"type"`
 	BlueprintIdentifier string  `json:"blueprintIdentifier"`
 	PropertyIdentifier  *string `json:"propertyIdentifier,omitempty"`
+}
+
+type WorkflowDecisionQuestion struct {
+	Type         string `json:"type"`
+	Instructions string `json:"instructions"`
+	// A map of outcome to label for boolean and choice questions, or a list of
+	// score levels for score questions.
+	Criteria any `json:"criteria,omitempty"`
 }
 
 type WorkflowNodeCondition struct {

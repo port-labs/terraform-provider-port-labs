@@ -79,7 +79,7 @@ func (r *WorkflowResource) Create(ctx context.Context, req resource.CreateReques
 
 	w, err := r.portClient.CreateWorkflow(ctx, workflow)
 	if err != nil {
-		resp.Diagnostics.AddError("failed to create workflow", err.Error())
+		resp.Diagnostics.AddError("failed to create workflow", formatWorkflowAPIError("create", err))
 		return
 	}
 
@@ -110,7 +110,7 @@ func (r *WorkflowResource) Update(ctx context.Context, req resource.UpdateReques
 
 	w, err := r.portClient.UpdateWorkflow(ctx, previousState.Identifier.ValueString(), workflow)
 	if err != nil {
-		resp.Diagnostics.AddError("failed to update workflow", err.Error())
+		resp.Diagnostics.AddError("failed to update workflow", formatWorkflowAPIError("update", err))
 		return
 	}
 

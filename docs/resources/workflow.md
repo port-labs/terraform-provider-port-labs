@@ -3,12 +3,12 @@
 page_title: "port_workflow Resource - port"
 subcategory: ""
 description: |-
-  Workflow resource for managing Port workflows and their node/connection graph
+  Workflow resource for managing Port workflows and their node/connection graph. Nodes that reference organization secrets (for example {{ .secrets.MY_TOKEN }} in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes.
 ---
 
 # port_workflow (Resource)
 
-Workflow resource for managing Port workflows and their node/connection graph
+Workflow resource for managing Port workflows and their node/connection graph. Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes.
 
 
 
@@ -44,8 +44,8 @@ Required:
 Optional:
 
 - `description` (String) The description of the connection
-- `fallback` (Boolean) Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`.
-- `source_outlet_identifier` (String) The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and not allowed for any other node type.
+- `fallback` (Boolean) Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches. Cannot be combined with `source_outlet_identifier`. Not allowed on connections leaving a `decision` node.
+- `source_outlet_identifier` (String) The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.
 
 
 <a id="nestedblock--node"></a>
@@ -60,12 +60,13 @@ Optional:
 - `ai` (Block, Optional) An AI node that runs a prompt through Port AI. (see [below for nested schema](#nestedblock--node--ai))
 - `ai_agent` (Block, Optional) An AI agent node that invokes a configured Port AI agent. (see [below for nested schema](#nestedblock--node--ai_agent))
 - `condition` (Block, Optional) A condition node that branches the workflow based on JQ expressions. Connections leaving this node must set `source_outlet_identifier` or `fallback`. (see [below for nested schema](#nestedblock--node--condition))
+- `decision` (Block, Optional) An AI decision node that asks Port AI a yes/no (`boolean`), multiple-choice (`choice`) or `score` question about `state` and continues down the matching outlet. Connections leaving a `boolean` or `choice` decision node must set `source_outlet_identifier` (`yes`/`no`, or the `criteria` keys). `fallback` is not supported. (see [below for nested schema](#nestedblock--node--decision))
 - `description` (String) The description of the node
 - `event_trigger` (Block, Optional) An event trigger node that starts the workflow when an entity event occurs. (see [below for nested schema](#nestedblock--node--event_trigger))
 - `execute_workflow` (Block, Optional) An execute workflow node that starts a run of another workflow through one of its `workflow_trigger` nodes. A workflow cannot execute itself, directly or through other workflows: Port fails such a run when it starts. (see [below for nested schema](#nestedblock--node--execute_workflow))
 - `icon` (String) The icon of the node
 - `input` (Block, Optional) An input node that pauses the workflow and waits for a human response. Connections leaving this node must set `source_outlet_identifier`. (see [below for nested schema](#nestedblock--node--input))
-- `integration_action` (Block, Optional) An integration action node that invokes an installed integration. (see [below for nested schema](#nestedblock--node--integration_action))
+- `integration_action` (Block, Optional) An integration action node that invokes an installed integration. Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes. (see [below for nested schema](#nestedblock--node--integration_action))
 - `kafka` (Block, Optional) A Kafka node that publishes a message to the organization's Kafka topic. (see [below for nested schema](#nestedblock--node--kafka))
 - `links` (List of String) Link templates (supporting `{{ .result.field }}` interpolation) evaluated when the node run completes (max 3)
 - `schedule_trigger` (Block, Optional) A schedule trigger node that starts the workflow on a cron schedule. (see [below for nested schema](#nestedblock--node--schedule_trigger))
@@ -75,7 +76,7 @@ Optional:
 - `upsert_entity` (Block, Optional) An upsert entity node that creates or updates an entity in the catalog. (see [below for nested schema](#nestedblock--node--upsert_entity))
 - `variables` (Map of String) Named expressions made available to the node at run time
 - `verbose` (Boolean) When true, the workflow service writes extended per-node run logs
-- `webhook` (Block, Optional) A webhook node that sends an HTTP request. (see [below for nested schema](#nestedblock--node--webhook))
+- `webhook` (Block, Optional) A webhook node that sends an HTTP request. Nodes that reference organization secrets (for example `{{ .secrets.MY_TOKEN }}` in templates) may only be added or changed through the API by Port admins or machine users. Configure the provider with admin or machine credentials when Terraform manages those nodes. (see [below for nested schema](#nestedblock--node--webhook))
 - `workflow_trigger` (Block, Optional) A workflow trigger node that lets other workflows execute this workflow through an `execute_workflow` node. The input passed by the calling workflow is available as the output of this node. (see [below for nested schema](#nestedblock--node--workflow_trigger))
 
 <a id="nestedblock--node--ai"></a>
@@ -153,6 +154,31 @@ Optional:
 - `text` (String) The label text. Supports JQ expressions for dynamic content.
 - `variant` (String) Semantic variant controlling the label color/style. One of `success`, `alert`.
 
+
+
+
+<a id="nestedblock--node--decision"></a>
+### Nested Schema for `node.decision`
+
+Optional:
+
+- `questions` (Attributes Map) The question the node asks, keyed by an identifier. Exactly one question must be set. Use the key `decision`: the API accepts other keys, but Port's workflow builder and the `answers.decision` output reference expect `decision`. Required when the node is declared. (see [below for nested schema](#nestedatt--node--decision--questions))
+- `state` (String) The context the AI evaluates the questions against. Accepts text or a JQ template in `{{ }}`. Exactly one of `state` or `state_json` must be set.
+- `state_json` (String) The context the AI evaluates the questions against, as a JSON encoded object. Exactly one of `state` or `state_json` must be set.
+- `timeout_minutes` (Number) The maximum time in minutes a run of this node may stay open before it times out. Between `60` and `43200` (30 days). When omitted, Port applies its default for this node type.
+
+<a id="nestedatt--node--decision--questions"></a>
+### Nested Schema for `node.decision.questions`
+
+Required:
+
+- `instructions` (String) The question the AI answers.
+- `type` (String) The type of the question: `boolean` routes to the `yes` or `no` outlet, `choice` routes to one outlet per `criteria` key, and `score` picks one of the `score_levels` without branching.
+
+Optional:
+
+- `criteria` (Map of String) For `boolean` questions, the optional description of the `true` and `false` answers (keys `true` and `false`). For `choice` questions, the options keyed by outlet identifier, at least two. Cannot be combined with `score_levels`.
+- `score_levels` (List of String) For `score` questions, the levels the AI picks from, at least two. Cannot be combined with `criteria`.
 
 
 

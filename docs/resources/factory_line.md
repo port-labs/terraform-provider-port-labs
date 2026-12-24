@@ -7,7 +7,7 @@ description: |-
 
 # port_factory_line (Resource)
 
-Manages a Port software factory line, including stage definitions and executor settings. Configure optional line, work-item, and per-stage spend limits (`line_monthly_spend_limit_usd`, `work_item_spend_limit_usd`, `stage.spend_limit_usd`, `limit_mode`) to match factory-service (Port #25159). Stages can use the `factory_ai_managed_agent` executor to run Factory.ai Droids, `cursor_managed_agent` for Cursor Cloud Agents, or `custom_workflow` with `mode = "subworkflow"` so the system workflow runs the workflow and reads its `factory` trigger output (Port #24231).
+Manages a Port software factory line, including stage definitions and executor settings. Configure optional line, work-item, and per-stage spend limits (`line_monthly_spend_limit_usd`, `work_item_spend_limit_usd`, `stage.spend_limit_usd`, `limit_mode`) to match factory-service (Port #25159). Stages can use the `factory_ai_managed_agent` executor to run Factory.ai Droids, `cursor_managed_agent` for Cursor Cloud Agents, `sandbox_agent` for Port E2B sandbox agents (scoped factory MCP per line and agent skills; Port #26590), or `custom_workflow` with `mode = "subworkflow"` so the system workflow runs the workflow and reads its `factory` trigger output (Port #24231).
 
 ## Example Usage
 
@@ -61,7 +61,7 @@ resource "port_factory_line" "example" {
 Required:
 
 - `identifier` (String) Stage identifier.
-- `executor` (String) One of `claude_managed_agent`, `devin_managed_agent`, `factory_ai_managed_agent`, `cursor_managed_agent`, `custom_workflow`, `human`, `none`.
+- `executor` (String) One of `claude_managed_agent`, `devin_managed_agent`, `factory_ai_managed_agent`, `cursor_managed_agent`, `sandbox_agent`, `custom_workflow`, `human`, `none`.
 
 Optional:
 
@@ -98,6 +98,13 @@ Exactly one executor settings block must match `executor` (not required for `non
 - `computer_id` (String) Existing Factory computer for a new session (xor `environment_id`).
 - `model` (String) Model for a new session.
 - `reasoning_effort` (String) One of `none`, `dynamic`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.
+
+#### Nested Schema for `stage.sandbox_agent`
+
+- `agent_id` (String) `_sandbox_agent` entity identifier to run (for example `port_sandbox_agent:reviewer`). Omit to use the org default sandbox agent.
+- `repository` (String) Git repository URL cloned into the sandbox.
+- `ref` (String) Git ref when `repository` is set.
+- `git_access_token` (String) Organization secret name for GitHub access in the sandbox.
 
 ## Import
 

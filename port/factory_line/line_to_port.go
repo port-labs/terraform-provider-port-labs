@@ -273,6 +273,16 @@ func executorSettingsFromStage(stage StageModel) (json.RawMessage, error) {
 			m["session"] = map[string]any{}
 		}
 		return json.Marshal(m)
+	case "sandbox_agent":
+		if stage.SandboxAgent == nil {
+			return json.RawMessage("{}"), nil
+		}
+		m := map[string]any{}
+		putString(m, "agent_id", stage.SandboxAgent.AgentID)
+		putString(m, "repository", stage.SandboxAgent.Repository)
+		putString(m, "ref", stage.SandboxAgent.Ref)
+		putString(m, "git_access_token", stage.SandboxAgent.GitAccessToken)
+		return json.Marshal(m)
 	case "devin_managed_agent":
 		if stage.Devin == nil {
 			return json.RawMessage("{}"), nil

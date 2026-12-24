@@ -22,6 +22,7 @@ var executorValues = []string{
 	"devin_managed_agent",
 	"factory_ai_managed_agent",
 	"cursor_managed_agent",
+	"sandbox_agent",
 	"custom_workflow",
 	"human",
 	"none",
@@ -200,6 +201,7 @@ func stageBlock() schema.Block {
 				"claude_managed_agent":     claudeSettingsBlock(),
 				"devin_managed_agent":      devinSettingsBlock(),
 				"cursor_managed_agent":     cursorSettingsBlock(),
+				"sandbox_agent":            sandboxAgentSettingsBlock(),
 				"custom_workflow":          customWorkflowSettingsBlock(),
 				"human":                    humanSettingsBlock(),
 			},
@@ -306,6 +308,32 @@ func cursorSettingsBlock() schema.Block {
 			"execution_identity": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Execution identity as a JSON object (`type` = `service_account`). Required so Port MCP is injected into the agent.",
+			},
+		},
+	}
+}
+
+func sandboxAgentSettingsBlock() schema.Block {
+	return schema.SingleNestedBlock{
+		MarkdownDescription: "Settings for executor `sandbox_agent`. Port runs an E2B sandbox agent for each try. " +
+			"Factory MCP scopes `_factory_executer` to the line and to the skills on the named `_sandbox_agent` definition (Port #26590). " +
+			"Omit `agent_id` to use the org default sandbox agent.",
+		Attributes: map[string]schema.Attribute{
+			"agent_id": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Identifier of a reusable sandbox agent entity on the `_sandbox_agent` blueprint (for example `port_sandbox_agent:reviewer`).",
+			},
+			"repository": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Git repository URL to clone into the sandbox.",
+			},
+			"ref": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Git ref (branch, tag, or commit) to check out when `repository` is set.",
+			},
+			"git_access_token": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Organization secret name that holds the GitHub token for git in the sandbox (not the secret value). Only admins can set this in Port.",
 			},
 		},
 	}

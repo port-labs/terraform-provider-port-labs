@@ -85,6 +85,27 @@ func TestSpendLimitsToAPI(t *testing.T) {
 	require.Equal(t, json.RawMessage(`"hold_new"`), change.LimitMode)
 }
 
+func TestExecutorSettingsSandboxAgent(t *testing.T) {
+	stage := StageModel{
+		Executor: types.StringValue("sandbox_agent"),
+		SandboxAgent: &SandboxAgentExecutorSettingsModel{
+			AgentID:        types.StringValue("port_sandbox_agent:reviewer"),
+			Repository:     types.StringValue("https://github.com/acme/api"),
+			Ref:            types.StringValue("main"),
+			GitAccessToken: types.StringValue("GITHUB_TOKEN"),
+		},
+	}
+	raw, err := executorSettingsFromStage(stage)
+	require.NoError(t, err)
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(raw, &body))
+	require.Equal(t, "port_sandbox_agent:reviewer", body["agent_id"])
+	require.Equal(t, "https://github.com/acme/api", body["repository"])
+	require.Equal(t, "main", body["ref"])
+	require.Equal(t, "GITHUB_TOKEN", body["git_access_token"])
+}
+
 func TestExecutorSettingsCustomWorkflowSubworkflow(t *testing.T) {
 	stage := StageModel{
 		Executor: types.StringValue("custom_workflow"),

@@ -48,6 +48,7 @@ func validateExecutorSettings(resp *resource.ValidateConfigResponse, stagePath p
 		"claude_managed_agent":     stage.Claude != nil,
 		"devin_managed_agent":      stage.Devin != nil,
 		"cursor_managed_agent":     stage.Cursor != nil,
+		"sandbox_agent":            stage.SandboxAgent != nil,
 		"custom_workflow":          stage.CustomWorkflow != nil,
 		"human":                    stage.Human != nil,
 	}

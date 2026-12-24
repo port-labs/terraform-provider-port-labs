@@ -190,6 +190,17 @@ func applyExecutorSettingsToModel(stage *StageModel, executor string, raw json.R
 			settings.ExecutionIdentity = s
 		}
 		stage.Cursor = settings
+	case "sandbox_agent":
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return err
+		}
+		stage.SandboxAgent = &SandboxAgentExecutorSettingsModel{
+			AgentID:        stringField(body, "agent_id"),
+			Repository:     stringField(body, "repository"),
+			Ref:            stringField(body, "ref"),
+			GitAccessToken: stringField(body, "git_access_token"),
+		}
 	case "devin_managed_agent":
 		var body map[string]any
 		if err := json.Unmarshal(raw, &body); err != nil {

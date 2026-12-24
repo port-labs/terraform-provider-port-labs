@@ -754,6 +754,98 @@ func TestAccPortWorkflowNodeTimeout(t *testing.T) {
 	})
 }
 
+// The "On timeout" branch of an input node is a fallback connection. Each step
+// also checks that the plan is empty after apply, so the API keeps the branch.
+func TestAccPortWorkflowInputTimeoutFallback(t *testing.T) {
+	blueprintIdentifier := utils.GenID()
+	workflowIdentifier := utils.GenID()
+
+	config := acctest.ProviderConfig + testAccCreateBlueprintConfig(blueprintIdentifier) + fmt.Sprintf(`
+	resource "port_workflow" "approval" {
+		identifier = "%s"
+		title      = "Approval with a timeout branch"
+
+		node {
+			identifier = "trigger"
+			event_trigger {
+				type                 = "ENTITY_UPDATED"
+				blueprint_identifier = port_blueprint.microservice.identifier
+			}
+		}
+
+		node {
+			identifier = "approval"
+			input {
+				timeout_minutes = 60
+				user_inputs {
+					buttons = [
+						{
+							identifier = "approve"
+							label      = "Approve"
+							variant    = "PRIMARY"
+						},
+					]
+				}
+				outlets {
+					identifier        = "approve"
+					num_of_responders = 1
+				}
+				responders {
+					roles = ["Admin"]
+				}
+			}
+		}
+
+		node {
+			identifier = "approved"
+			webhook {
+				url = "https://example.com/approved"
+			}
+		}
+
+		node {
+			identifier = "expired"
+			webhook {
+				url = "https://example.com/expired"
+			}
+		}
+
+		connections {
+			source_identifier = "trigger"
+			target_identifier = "approval"
+		}
+
+		connections {
+			source_identifier        = "approval"
+			target_identifier        = "approved"
+			source_outlet_identifier = "approve"
+		}
+
+		connections {
+			source_identifier = "approval"
+			target_identifier = "expired"
+			fallback          = true
+		}
+	}`, workflowIdentifier)
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("port_workflow.approval", "node.1.input.timeout_minutes", "60"),
+					resource.TestCheckResourceAttr("port_workflow.approval", "connections.#", "3"),
+					resource.TestCheckResourceAttr("port_workflow.approval", "connections.2.target_identifier", "expired"),
+					resource.TestCheckResourceAttr("port_workflow.approval", "connections.2.fallback", "true"),
+					resource.TestCheckNoResourceAttr("port_workflow.approval", "connections.2.source_outlet_identifier"),
+				),
+			},
+		},
+	})
+}
+
 func TestAccPortWorkflowSummaryNode(t *testing.T) {
 	blueprintIdentifier := utils.GenID()
 	workflowIdentifier := utils.GenID()

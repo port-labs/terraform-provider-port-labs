@@ -88,5 +88,6 @@ jobs:
     with:
       version: ${{ inputs.version }}
       port_run_id: ${{ inputs.port_run_id }}
+    secrets: inherit
     permissions:
       contents: write

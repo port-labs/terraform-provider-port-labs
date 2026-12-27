@@ -4,11 +4,14 @@ page_title: "port_system_blueprint Resource - port"
 subcategory: ""
 description: |-
   Port System Blueprint Resource. This resource is used to extend system blueprints with additional properties and relations.
+  Software Factory blueprint _agent includes platform-managed agent registry fields (harness, lifecycle_stage, provider_version, runtime, triggers) and calculation properties normalized_status and normalized_version. Do not redefine those keys in properties or calculation_properties; read them on entities after Port maps registry data.
 ---
 
 # port_system_blueprint (Resource)
 
 Port System Blueprint Resource. This resource is used to extend system blueprints with additional properties and relations.
+
+Software Factory blueprint `_agent` includes platform-managed agent registry fields (harness, lifecycle_stage, provider_version, runtime, triggers) and calculation properties `normalized_status` and `normalized_version`. Do not redefine those keys in `properties` or `calculation_properties`; read them on entities after Port maps registry data.
 
 
 

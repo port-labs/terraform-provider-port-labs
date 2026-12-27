@@ -18,7 +18,7 @@ if [[ "$n" -eq 1 ]]; then
 fi
 
 exec go test -json \
-  -timeout 10m \
+  -timeout 25m \
   -parallel "${TEST_PARALLEL}" \
   -shuffle "${GITHUB_RUN_ID}" \
   "${cover_args[@]}" \

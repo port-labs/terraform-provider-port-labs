@@ -178,6 +178,52 @@ func nodeConfigToPortBody(ctx context.Context, n WorkflowNodeModel) (*cli.Workfl
 		config.OnFailure = s.OnFailure.ValueStringPointer()
 		config.Summary = s.Summary.ValueStringPointer()
 
+	case n.Decision != nil:
+		config.Type = consts.DecisionNode
+		d := n.Decision
+		config.TimeoutMinutes = knownInt64Pointer(d.TimeoutMinutes)
+
+		switch {
+		case !d.StateJson.IsNull() && !d.StateJson.IsUnknown():
+			state, err := decodeJSONObject(d.StateJson.ValueString())
+			if err != nil {
+				return nil, fmt.Errorf("decision state_json %s", err)
+			}
+			config.State = state
+		case !d.State.IsNull() && !d.State.IsUnknown():
+			config.State = d.State.ValueString()
+		}
+
+		if len(d.Questions) > 0 {
+			config.Questions = make(map[string]cli.WorkflowDecisionQuestion, len(d.Questions))
+		}
+		for name, q := range d.Questions {
+			question := cli.WorkflowDecisionQuestion{
+				Type:         q.Type.ValueString(),
+				Instructions: q.Instructions.ValueString(),
+			}
+			// Assigned only when set: a typed nil in an `any` is not omitted from the payload.
+			switch q.Type.ValueString() {
+			case consts.DecisionQuestionBoolean, consts.DecisionQuestionChoice:
+				criteria, err := terraformMapToStrings(ctx, q.Criteria)
+				if err != nil {
+					return nil, err
+				}
+				if criteria != nil {
+					question.Criteria = criteria
+				}
+			case consts.DecisionQuestionScore:
+				levels, err := terraformListToStrings(ctx, q.ScoreLevels)
+				if err != nil {
+					return nil, err
+				}
+				if levels != nil {
+					question.Criteria = levels
+				}
+			}
+			config.Questions[name] = question
+		}
+
 	case n.Webhook != nil:
 		config.Type = consts.Webhook
 		config.TimeoutMinutes = knownInt64Pointer(n.Webhook.TimeoutMinutes)

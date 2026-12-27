@@ -37,6 +37,14 @@ const (
 	ExecuteWorkflow = "EXECUTE_WORKFLOW"
 	Summary         = "SUMMARY"
 
+	// Workflow decision node config type and the question types it accepts
+	DecisionNode            = "DECISION"
+	DecisionQuestionBoolean = "boolean"
+	DecisionQuestionChoice  = "choice"
+	DecisionQuestionScore   = "score"
+	DecisionOutletYes       = "yes"
+	DecisionOutletNo        = "no"
+
 	// Workflow trigger event types
 	WorkflowTimerExpired = "TIMER_EXPIRED"
 

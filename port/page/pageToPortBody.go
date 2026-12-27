@@ -41,6 +41,7 @@ func PageToPortBody(pm *PageModel) (*cli.Page, error) {
 		return nil, err
 	}
 	pb.PageDateFilter = pageDateFilter
+	pb.DisplayPageDateFilter = pm.DisplayPageDateFilter.ValueBoolPointer()
 
 	return pb, nil
 }

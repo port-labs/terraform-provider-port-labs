@@ -148,6 +148,7 @@ description: |-
     title      = "Microservices"
     icon       = "GitHub"
     type       = "dashboard"
+    display_page_date_filter = false
     page_date_filter = jsonencode(
       {
         "range" : {
@@ -669,6 +670,7 @@ resource "port_page" "microservice_dashboard_page" {
   title      = "Microservices"
   icon       = "GitHub"
   type       = "dashboard"
+  display_page_date_filter = false
   page_date_filter = jsonencode(
     {
       "range" : {
@@ -1065,6 +1067,7 @@ terraform import port_page.home_page "\$home"
 - `after` (String) The identifier of the page/folder after which the page should be placed
 - `blueprint` (String) The blueprint for which the page is created, relevant for pages of type "blueprint-entities" and "entity"
 - `description` (String) The page description
+- `display_page_date_filter` (Boolean) Whether the page date filter control is shown to viewers. When omitted, Port defaults to showing the date filter.
 - `icon` (String) The icon of the page
 - `locked` (Boolean) Whether the page is locked, if true, viewers will not be able to edit the page widgets and filters
 - `page_date_filter` (String) The date range filter of the page, as a JSON object with a 'range' object. The 'range' has a 'type' that is one of 'quickRange' (with 'quickRange': 'today', 'yesterday', '7d', '30d', '3m', '6m' or '12m'), 'fixed' (with 'from' and 'to' dates in YYYY-MM-DD format), 'since' (with a 'from' date), 'last' or 'next' (with 'amount', 'unit' of 'day', 'week', 'month' or 'quarter', and an optional 'offset'), or 'periodToDate' (with 'period' of 'day', 'week', 'month', 'quarter' or 'year'). On entity pages, the filter applies to all entities of the blueprint. Widgets choose which date property is filtered with their 'dashboardDateProperty' setting.

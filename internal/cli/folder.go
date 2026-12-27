@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 )
 
@@ -43,7 +44,7 @@ func (c *PortClient) GetFolder(ctx context.Context, id string) (*Folder, int, er
 		}
 	}
 
-	return nil, resp.StatusCode(), fmt.Errorf("folder with identifier %s not found", id)
+	return nil, http.StatusNotFound, fmt.Errorf("folder with identifier %s not found", id)
 }
 
 func (c *PortClient) CreateFolder(ctx context.Context, folder *Folder) (*Folder, error) {
@@ -71,6 +72,7 @@ func (c *PortClient) CreateFolder(ctx context.Context, folder *Folder) (*Folder,
 	if pb.Folder.Identifier != "" {
 		return &pb.Folder, nil
 	}
+
 	return nil, nil
 }
 

@@ -288,6 +288,51 @@ func (r *WorkflowResource) nodeToModel(ctx context.Context, apiNode cli.Workflow
 			OutputSchema:    outputSchema,
 		}
 
+	case consts.DecisionNode:
+		decision := &DecisionModel{TimeoutMinutes: types.Int64PointerValue(config.TimeoutMinutes)}
+		var priorStateJson types.String
+		if prior.Decision != nil {
+			priorStateJson = prior.Decision.StateJson
+		}
+		switch state := config.State.(type) {
+		case string:
+			decision.State = types.StringValue(state)
+		case map[string]any:
+			// Keeps the configured state_json when it is semantically equal to the
+			// API value, so differences in formatting or key order do not drift.
+			stateJson, err := utils.GoObjectToTerraformStringPreferExisting(priorStateJson, state, r.portClient.JSONEscapeHTML)
+			if err != nil {
+				return node, err
+			}
+			decision.StateJson = stateJson
+		}
+
+		var priorQuestions map[string]DecisionQuestionModel
+		if prior.Decision != nil {
+			priorQuestions = prior.Decision.Questions
+		}
+		if len(config.Questions) > 0 {
+			decision.Questions = make(map[string]DecisionQuestionModel, len(config.Questions))
+		}
+		for name, q := range config.Questions {
+			priorQuestion := priorQuestions[name]
+			question := DecisionQuestionModel{
+				Type:         types.StringValue(q.Type),
+				Instructions: types.StringValue(q.Instructions),
+				Criteria:     types.MapNull(types.StringType),
+				ScoreLevels:  types.ListNull(types.StringType),
+			}
+			switch criteria := q.Criteria.(type) {
+			case map[string]any:
+				question.Criteria = stringsToMap(ctx, anyMapToStrings(criteria), priorQuestion.Criteria)
+			case []any:
+				question.ScoreLevels = stringsToList(ctx, utils.InterfaceToStringArray(criteria), priorQuestion.ScoreLevels)
+			}
+			decision.Questions[name] = question
+		}
+
+		node.Decision = decision
+
 	case consts.ConditionNode:
 		condition := &ConditionModel{TimeoutMinutes: types.Int64PointerValue(config.TimeoutMinutes)}
 		for _, o := range derefSlice(config.Outlets) {
@@ -639,6 +684,15 @@ func stringsToList(ctx context.Context, values []string, prior types.List) types
 	}
 
 	return flex.GoArrayStringToTerraformList(ctx, values)
+}
+
+// The API types every criteria value as a string.
+func anyMapToStrings(values map[string]any) map[string]string {
+	result := make(map[string]string, len(values))
+	for k, v := range values {
+		result[k], _ = v.(string)
+	}
+	return result
 }
 
 func stringsToMap(ctx context.Context, values map[string]string, prior types.Map) types.Map {

@@ -34,6 +34,8 @@
 /docs/resources/folder.md @port-labs/spotlight-team
 /docs/resources/scorecard.md @port-labs/spotlight-team
 /docs/resources/scorecard_group.md @port-labs/spotlight-team
+/docs/guides/migrate-scorecard-to-scorecard-group.md @port-labs/spotlight-team
+/templates/guides/migrate-scorecard-to-scorecard-group.md.tmpl @port-labs/spotlight-team
 
 /docs/resources/webhook.md @port-labs/lighthouse-team
 
@@ -71,5 +73,6 @@
 /internal/cli/folder.go @port-labs/spotlight-team
 /internal/cli/scorecard.go @port-labs/spotlight-team
 /internal/cli/scorecardGroup.go @port-labs/spotlight-team
+/internal/cli/scorecardGroup_test.go @port-labs/spotlight-team
 
 /internal/cli/webhook.go @port-labs/lighthouse-team

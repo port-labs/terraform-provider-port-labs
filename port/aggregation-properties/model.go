@@ -23,6 +23,11 @@ type AggregationMethodsModel struct {
 	AverageEntities     *AverageEntitiesModel     `tfsdk:"average_entities"`
 	AverageByProperty   *AverageByProperty        `tfsdk:"average_by_property"`
 	AggregateByProperty *AggregateByPropertyModel `tfsdk:"aggregate_by_property"`
+	CountDistinct       *CountDistinctModel       `tfsdk:"count_distinct"`
+}
+
+type CountDistinctModel struct {
+	Property types.String `tfsdk:"property"`
 }
 
 type AverageEntitiesModel struct {

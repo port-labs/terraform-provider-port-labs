@@ -7,7 +7,7 @@ description: |-
   This resource allows you to manage aggregation properties of a blueprint.
   See the Port documentation https://docs.getport.io/build-your-software-catalog/customize-integrations/configure-data-model/setup-blueprint/properties/aggregation-property/ for more information about aggregation properties.
   Supported Methods:
-  count_entities - Count the entities of the target blueprintaverage_entities - Average the entities of the target blueprint by time periodsaverage_by_property - Calculate the average by property value of the target entitiesaggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median
+  count_entities - Count the entities of the target blueprint average_entities - Average the entities of the target blueprint by time periods average_by_property - Calculate the average by property value of the target entities aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median count_distinct - Count the distinct values of a property of the target entities
   Example Usage
   Create a parent blueprint with a child blueprint and an aggregation property to count the parent kids:
   
@@ -300,10 +300,11 @@ See the [Port documentation](https://docs.getport.io/build-your-software-catalog
 
 Supported Methods:
 
-- count_entities - Count the entities of the target blueprint
-- average_entities - Average the entities of the target blueprint by time periods
-- average_by_property - Calculate the average by property value of the target entities
-- aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median
+- count_entities - Count the entities of the target blueprint 
+- average_entities - Average the entities of the target blueprint by time periods 
+- average_by_property - Calculate the average by property value of the target entities 
+- aggregate_by_property - Calculate the aggregate by property value of the target entities, such as sum, min, max, median 
+- count_distinct - Count the distinct values of a property of the target entities
 
 ## Example Usage
 
@@ -618,7 +619,7 @@ resource "port_aggregation_properties" "repository_aggregation_properties" {
 
 Required:
 
-- `method` (Attributes) The aggregation method to perform on the target blueprint, one of count_entities, average_entities, average_by_property, aggregate_by_property (see [below for nested schema](#nestedatt--properties--method))
+- `method` (Attributes) The aggregation method to perform on the target blueprint, one of count_entities, average_entities, average_by_property, aggregate_by_property, count_distinct (see [below for nested schema](#nestedatt--properties--method))
 - `target_blueprint_identifier` (String) The identifier of the blueprint to perform the aggregation on
 
 Optional:
@@ -637,6 +638,7 @@ Optional:
 - `aggregate_by_property` (Attributes) Function to calculate the aggregate by property value of the target entities, such as sum, min, max, median (see [below for nested schema](#nestedatt--properties--method--aggregate_by_property))
 - `average_by_property` (Attributes) Function to calculate the average by property value of the target entities (see [below for nested schema](#nestedatt--properties--method--average_by_property))
 - `average_entities` (Attributes) Function to average the entities of the target entities (see [below for nested schema](#nestedatt--properties--method--average_entities))
+- `count_distinct` (Attributes) Function to count the distinct values of a property on the target entities. Supported property types: string, number, boolean, date (see [below for nested schema](#nestedatt--properties--method--count_distinct))
 - `count_entities` (Boolean) Function to count the entities of the target entities
 
 <a id="nestedatt--properties--method--aggregate_by_property"></a>
@@ -665,6 +667,14 @@ Optional:
 
 - `average_of` (String) The time periods to calculate the average of, e.g. hour, day, week, month
 - `measure_time_by` (String) The property name on which to calculate the the time periods, e.g. $createdAt, $updated_at or any other date property
+
+
+<a id="nestedatt--properties--method--count_distinct"></a>
+### Nested Schema for `properties.method.count_distinct`
+
+Required:
+
+- `property` (String) The property of the target blueprint whose distinct values are counted
 
 
 

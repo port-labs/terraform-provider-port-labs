@@ -21,6 +21,18 @@ func TestValidatePlanRules_ConfigOnCreate(t *testing.T) {
 	assert.True(t, diags.HasError())
 }
 
+func TestValidatePlanRules_ConfigOnCreateWithEmptyOrigin(t *testing.T) {
+	plan := &IntegrationModel{
+		InstallationType:          types.StringValue(consts.InstallationTypeOnPrem),
+		CreatePortResourcesOrigin: types.StringValue(consts.CreatePortResourcesOriginEmpty),
+		Config:                    types.StringValue(`{"resources":[{"kind":"repo"}]}`),
+	}
+
+	diags := diag.Diagnostics{}
+	validatePlanRules(plan, nil, true, &diags)
+	assert.False(t, diags.HasError())
+}
+
 func TestValidatePlanRules_SaasOAuth2CreateRejected(t *testing.T) {
 	plan := &IntegrationModel{
 		InstallationId:   types.StringValue("github-oauth"),

@@ -346,3 +346,97 @@ resource "port_workflow" "nightly_report" {
     target_identifier = "notify_owner"
   }
 }
+
+# A self serve trigger whose request is routed by an AI decision node. The
+# choice question sends each request down the outlet of the team that owns it.
+resource "port_workflow" "triage_request" {
+  identifier = "triage-request"
+  title      = "Triage request"
+
+  node {
+    identifier = "trigger"
+
+    self_serve_trigger {
+      action_card_button_text    = "Triage"
+      execute_action_button_text = "Triage"
+
+      user_inputs {
+        user_properties = {
+          string_props = {
+            "request" = {
+              title    = "Request"
+              required = true
+            }
+          }
+        }
+      }
+    }
+  }
+
+  node {
+    identifier = "triage"
+
+    decision {
+      state = "{{ .outputs.trigger.inputs.request }}"
+
+      questions = {
+        decision = {
+          type         = "choice"
+          instructions = "Which team owns this request?"
+          criteria = {
+            "platform" = "Platform"
+            "security" = "Security"
+            "data"     = "Data"
+          }
+        }
+      }
+    }
+  }
+
+  node {
+    identifier = "platform_team"
+
+    webhook {
+      url = "https://example.com/platform"
+    }
+  }
+
+  node {
+    identifier = "security_team"
+
+    webhook {
+      url = "https://example.com/security"
+    }
+  }
+
+  node {
+    identifier = "data_team"
+
+    webhook {
+      url = "https://example.com/data"
+    }
+  }
+
+  connections {
+    source_identifier = "trigger"
+    target_identifier = "triage"
+  }
+
+  connections {
+    source_identifier        = "triage"
+    target_identifier        = "platform_team"
+    source_outlet_identifier = "platform"
+  }
+
+  connections {
+    source_identifier        = "triage"
+    target_identifier        = "security_team"
+    source_outlet_identifier = "security"
+  }
+
+  connections {
+    source_identifier        = "triage"
+    target_identifier        = "data_team"
+    source_outlet_identifier = "data"
+  }
+}

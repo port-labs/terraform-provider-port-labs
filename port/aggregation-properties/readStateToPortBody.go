@@ -34,6 +34,12 @@ func aggregationPropertiesToBody(state *AggregationPropertiesModel) (*map[string
 				"averageOf":     aggregationProperty.Method.AverageEntities.AverageOf.ValueString(),
 				"measureTimeBy": aggregationProperty.Method.AverageEntities.MeasureTimeBy.ValueString(),
 			}
+		} else if aggregationProperty.Method.CountDistinct != nil {
+			newAggregationProperty.CalculationSpec = map[string]string{
+				"func":          "countDistinct",
+				"calculationBy": "entities",
+				"property":      aggregationProperty.Method.CountDistinct.Property.ValueString(),
+			}
 		} else if aggregationProperty.Method.AverageByProperty != nil {
 			newAggregationProperty.CalculationSpec = map[string]string{
 				"func":          "average",

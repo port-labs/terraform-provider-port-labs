@@ -38,6 +38,7 @@ type WorkflowNodeModel struct {
 	AIAgent           *AIAgentModel           `tfsdk:"ai_agent"`
 	ExecuteWorkflow   *ExecuteWorkflowModel   `tfsdk:"execute_workflow"`
 	Summary           *SummaryModel           `tfsdk:"summary"`
+	Decision          *DecisionModel          `tfsdk:"decision"`
 	Condition         *ConditionModel         `tfsdk:"condition"`
 	Input             *InputModel             `tfsdk:"input"`
 }
@@ -46,6 +47,20 @@ type SummaryModel struct {
 	Summary        types.String `tfsdk:"summary"`
 	OnFailure      types.String `tfsdk:"on_failure"`
 	TimeoutMinutes types.Int64  `tfsdk:"timeout_minutes"`
+}
+
+type DecisionModel struct {
+	State          types.String                     `tfsdk:"state"`
+	StateJson      types.String                     `tfsdk:"state_json"`
+	Questions      map[string]DecisionQuestionModel `tfsdk:"questions"`
+	TimeoutMinutes types.Int64                      `tfsdk:"timeout_minutes"`
+}
+
+type DecisionQuestionModel struct {
+	Type         types.String `tfsdk:"type"`
+	Instructions types.String `tfsdk:"instructions"`
+	Criteria     types.Map    `tfsdk:"criteria"`
+	ScoreLevels  types.List   `tfsdk:"score_levels"`
 }
 
 type SelfServeTriggerModel struct {

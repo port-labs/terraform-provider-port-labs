@@ -45,7 +45,7 @@ Optional:
 
 - `description` (String) The description of the connection
 - `fallback` (Boolean) Marks this connection as the fallback branch of a `condition` node, taken when no outlet matches, or as the "On timeout" branch of an `input` node, taken when no response arrives before `timeout_minutes`. Cannot be combined with `source_outlet_identifier`. Not allowed on connections leaving any other node type.
-- `source_outlet_identifier` (String) The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.
+- `source_outlet_identifier` (String) The outlet of the source node this connection leaves from. Connections leaving a `condition` or `input` node must set either this or `fallback`. Required for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.
 
 
 <a id="nestedblock--node"></a>

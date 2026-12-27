@@ -669,9 +669,7 @@ func validateConnections(resp *resource.ValidateConfigResponse, connections []Co
 			continue
 		}
 
-		// Past this point the source is neither a condition nor an input node. A
-		// fallback is the else branch of a condition node or the "On timeout"
-		// branch of an input node, and an outlet only exists on those two as well.
+		// Past this point the source does not branch, so it has neither outlets nor a fallback.
 		if hasFallback {
 			resp.Diagnostics.AddAttributeError(
 				connectionPath.AtName("fallback"),

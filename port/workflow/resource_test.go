@@ -754,6 +754,118 @@ func TestAccPortWorkflowNodeTimeout(t *testing.T) {
 	})
 }
 
+func TestAccPortWorkflowInputTimeoutBranch(t *testing.T) {
+	blueprintIdentifier := utils.GenID()
+	workflowIdentifier := utils.GenID()
+
+	config := func(title string) string {
+		return acctest.ProviderConfig + testAccCreateBlueprintConfig(blueprintIdentifier) + fmt.Sprintf(`
+	resource "port_workflow" "approval" {
+		identifier = "%s"
+		title      = "%s"
+
+		node {
+			identifier = "trigger"
+			event_trigger {
+				type                 = "ENTITY_UPDATED"
+				blueprint_identifier = port_blueprint.microservice.identifier
+			}
+		}
+
+		node {
+			identifier = "approval"
+			input {
+				timeout_minutes = 60
+
+				user_inputs {
+					buttons = [
+						{
+							identifier = "approve"
+							label      = "Approve"
+							variant    = "PRIMARY"
+						},
+					]
+				}
+
+				outlets {
+					identifier        = "approve"
+					num_of_responders = 1
+				}
+
+				responders {
+					roles = ["Admin"]
+				}
+			}
+		}
+
+		node {
+			identifier = "deploy"
+			webhook {
+				url = "https://example.com/deploy"
+			}
+		}
+
+		node {
+			identifier = "expired"
+			webhook {
+				url = "https://example.com/expired"
+			}
+		}
+
+		connections {
+			source_identifier = "trigger"
+			target_identifier = "approval"
+		}
+
+		connections {
+			source_identifier        = "approval"
+			target_identifier        = "deploy"
+			source_outlet_identifier = "approve"
+		}
+
+		connections {
+			source_identifier = "approval"
+			target_identifier = "expired"
+			fallback          = true
+		}
+	}`, workflowIdentifier, title)
+	}
+
+	checkTimeoutBranch := func(title string) resource.TestCheckFunc {
+		return resource.ComposeTestCheckFunc(
+			resource.TestCheckResourceAttr("port_workflow.approval", "title", title),
+			resource.TestCheckResourceAttr("port_workflow.approval", "connections.#", "3"),
+			resource.TestCheckResourceAttr("port_workflow.approval", "connections.2.source_identifier", "approval"),
+			resource.TestCheckResourceAttr("port_workflow.approval", "connections.2.target_identifier", "expired"),
+			resource.TestCheckResourceAttr("port_workflow.approval", "connections.2.fallback", "true"),
+			resource.TestCheckNoResourceAttr("port_workflow.approval", "connections.2.source_outlet_identifier"),
+		)
+	}
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config("Approval"),
+				Check:  checkTimeoutBranch("Approval"),
+			},
+			{
+				RefreshState: true,
+				Check:        checkTimeoutBranch("Approval"),
+			},
+			{
+				Config: config("Approval renamed"),
+				Check:  checkTimeoutBranch("Approval renamed"),
+			},
+			{
+				Config:   config("Approval renamed"),
+				PlanOnly: true,
+			},
+		},
+	})
+}
+
 func TestAccPortWorkflowSummaryNode(t *testing.T) {
 	blueprintIdentifier := utils.GenID()
 	workflowIdentifier := utils.GenID()

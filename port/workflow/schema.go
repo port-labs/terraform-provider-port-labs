@@ -1126,7 +1126,7 @@ func WorkflowBlocks() map[string]schema.Block {
 						Optional:            true,
 					},
 					"source_outlet_identifier": schema.StringAttribute{
-						MarkdownDescription: "The outlet of the source node this connection leaves from. Required for `condition` and `input` nodes, and for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.",
+						MarkdownDescription: "The outlet of the source node this connection leaves from. Connections leaving a `condition` or `input` node must set either this or `fallback`. Required for `decision` nodes whose question is `boolean` or `choice`. Not allowed for any other node type.",
 						Optional:            true,
 						Validators: []validator.String{
 							stringvalidator.ConflictsWith(path.MatchRelative().AtParent().AtName("fallback")),

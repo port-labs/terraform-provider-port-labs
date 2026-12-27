@@ -58,9 +58,9 @@ func PageSchema() map[string]schema.Attribute {
 			Optional:    true,
 		},
 		"widgets": schema.ListAttribute{
-			Description: "The widgets of the page",
-			Optional:    true,
-			ElementType: types.StringType,
+			MarkdownDescription: "The widgets of the page. Each element is a JSON-encoded widget object. Time-series chart widgets (`line-chart`, `multi-line-chart`, and `entities-number-chart` when aggregating over time) send their `dataset` to Port's aggregate-over-time API, which accepts entities query v2 rules such as relation-path filters (`operator` `matchAny` with a `property` object containing `path` and optional `fromBlueprint`).",
+			Optional:            true,
+			ElementType:         types.StringType,
 		},
 		"page_filters": schema.ListAttribute{
 			Description: "The page filters. Each filter is a JSON object with 'identifier' (string), 'title' (string), and 'query' (object with 'combinator' and 'rules' array). The rules array can contain any filter type.",
@@ -590,6 +590,95 @@ resource "port_page" "microservice_dashboard_page" {
             "id" : "microserviceGuide"
           }
         ],
+      }
+    )
+  ]
+}
+
+` + "```" + `
+
+### Multi-line chart with relation-path dataset filter
+
+` + "`line-chart`" + `, ` + "`multi-line-chart`" + `, and time-based ` + "`entities-number-chart`" + ` widgets use the widget ` + "`dataset`" + ` when calling Port's aggregate-over-time API. The dataset supports entities query v2, including relation-path rules that filter the aggregated blueprint by related entities.
+
+` + "```hcl" + `
+
+resource "port_blueprint" "service" {
+  identifier  = "service"
+  title       = "Service"
+  icon        = "Terraform"
+  description = ""
+}
+
+resource "port_blueprint" "deployment" {
+  identifier  = "deployment"
+  title       = "Deployment"
+  icon        = "Terraform"
+  description = ""
+  properties = {
+    string_props = {
+      environment = {
+        title = "Environment"
+      }
+    }
+  }
+  relations = {
+    service = {
+      title  = "Service"
+      target = port_blueprint.service.identifier
+    }
+  }
+}
+
+resource "port_entity" "example_service" {
+  identifier = "backend_api"
+  title      = "Backend API"
+  blueprint  = port_blueprint.service.identifier
+}
+
+resource "port_page" "deployments_per_day_by_service" {
+  identifier = "deployments_per_day_by_service"
+  title      = "Deployments per day"
+  icon       = "LineChart"
+  type       = "dashboard"
+  widgets = [
+    jsonencode(
+      {
+        "id"            = "deploymentsOverTime"
+        "type"          = "multi-line-chart"
+        "title"         = "Deployments per day"
+        "icon"          = "LineChart"
+        "timeInterval"  = "day"
+        "timeRange"     = { "preset" = "lastMonth" }
+        "xAxisTitle"    = "Day"
+        "yAxisTitle"    = "Deployments"
+        "lines" = [
+          {
+            "title"         = "Production deployments"
+            "chartType"     = "countEntities"
+            "blueprint"     = port_blueprint.deployment.identifier
+            "func"          = "count"
+            "measureTimeBy" = "$createdAt"
+            "dataset" = {
+              "combinator" = "and"
+              "rules" = [
+                {
+                  "operator" = "matchAny"
+                  "property" = {
+                    "path"          = ["service"]
+                    "fromBlueprint" = port_blueprint.deployment.identifier
+                  }
+                  "value" = port_entity.example_service.identifier
+                },
+                {
+                  "operator" = "="
+                  "property" = "environment"
+                  "value"    = "Production"
+                }
+              ]
+            }
+          }
+        ]
       }
     )
   ]

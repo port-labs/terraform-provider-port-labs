@@ -48,6 +48,7 @@ func validateExecutorSettings(resp *resource.ValidateConfigResponse, stagePath p
 		"claude_managed_agent":     stage.Claude != nil,
 		"devin_managed_agent":      stage.Devin != nil,
 		"cursor_managed_agent":     stage.Cursor != nil,
+		"github_ci_managed_agent":  stage.GitHubCI != nil,
 		"sandbox_agent":            stage.SandboxAgent != nil,
 		"custom_workflow":          stage.CustomWorkflow != nil,
 		"human":                    stage.Human != nil,
@@ -75,6 +76,28 @@ func validateExecutorSettings(resp *resource.ValidateConfigResponse, stagePath p
 	}
 	if executor == "cursor_managed_agent" && stage.Cursor != nil {
 		validateCursor(resp, stagePath.AtName("cursor_managed_agent"), *stage.Cursor)
+	}
+	if executor == "github_ci_managed_agent" && stage.GitHubCI != nil {
+		validateGitHubCI(resp, stagePath.AtName("github_ci_managed_agent"), *stage.GitHubCI)
+	}
+}
+
+func validateGitHubCI(resp *resource.ValidateConfigResponse, blockPath path.Path, settings GitHubCIExecutorSettingsModel) {
+	agentSet := !settings.AgentID.IsNull() && !settings.AgentID.IsUnknown() && settings.AgentID.ValueString() != ""
+	repoSet := !settings.Repository.IsNull() && !settings.Repository.IsUnknown() && settings.Repository.ValueString() != ""
+	if !agentSet {
+		resp.Diagnostics.AddAttributeError(
+			blockPath.AtName("agent_id"),
+			"Missing GitHub CI agent",
+			"Set `agent_id` to the `_agent` entity that runs this stage.",
+		)
+	}
+	if !repoSet {
+		resp.Diagnostics.AddAttributeError(
+			blockPath.AtName("repository"),
+			"Missing repository",
+			"Set `repository` to the GitHub repo the CI agent works in.",
+		)
 	}
 }
 

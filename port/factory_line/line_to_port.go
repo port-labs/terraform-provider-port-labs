@@ -273,6 +273,18 @@ func executorSettingsFromStage(stage StageModel) (json.RawMessage, error) {
 			m["session"] = map[string]any{}
 		}
 		return json.Marshal(m)
+	case "github_ci_managed_agent":
+		if stage.GitHubCI == nil {
+			return nil, fmt.Errorf("github_ci_managed_agent executor requires a github_ci_managed_agent settings block")
+		}
+		m := map[string]any{}
+		putString(m, "installation_id", stage.GitHubCI.InstallationID)
+		putStringRequired(m, "agent_id", stage.GitHubCI.AgentID)
+		putStringRequired(m, "repository", stage.GitHubCI.Repository)
+		if err := putJSONString(m, "execution_identity", stage.GitHubCI.ExecutionIdentity); err != nil {
+			return nil, err
+		}
+		return json.Marshal(m)
 	case "sandbox_agent":
 		if stage.SandboxAgent == nil {
 			return json.RawMessage("{}"), nil

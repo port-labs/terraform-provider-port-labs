@@ -22,6 +22,7 @@ var executorValues = []string{
 	"devin_managed_agent",
 	"factory_ai_managed_agent",
 	"cursor_managed_agent",
+	"github_ci_managed_agent",
 	"sandbox_agent",
 	"custom_workflow",
 	"human",
@@ -40,7 +41,8 @@ func (r *FactoryLineResource) Schema(ctx context.Context, _ resource.SchemaReque
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages a Port software factory line (`v1/factory/lines`). Each `stage` declares an `executor` " +
 			"and a matching executor settings block. Use `factory_ai_managed_agent` for Factory.ai Droid stages " +
-			"(requires exactly one of `environment_id` or `computer_id`).",
+			"(requires exactly one of `environment_id` or `computer_id`), or `github_ci_managed_agent` for agents " +
+			"that run in GitHub Actions via the GitHub Ocean integration.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
@@ -201,6 +203,7 @@ func stageBlock() schema.Block {
 				"claude_managed_agent":     claudeSettingsBlock(),
 				"devin_managed_agent":      devinSettingsBlock(),
 				"cursor_managed_agent":     cursorSettingsBlock(),
+				"github_ci_managed_agent":  githubCISettingsBlock(),
 				"sandbox_agent":            sandboxAgentSettingsBlock(),
 				"custom_workflow":          customWorkflowSettingsBlock(),
 				"human":                    humanSettingsBlock(),
@@ -308,6 +311,32 @@ func cursorSettingsBlock() schema.Block {
 			"execution_identity": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Execution identity as a JSON object (`type` = `service_account`). Required so Port MCP is injected into the agent.",
+			},
+		},
+	}
+}
+
+func githubCISettingsBlock() schema.Block {
+	return schema.SingleNestedBlock{
+		MarkdownDescription: "Settings for executor `github_ci_managed_agent`. Runs a registered `_agent` in GitHub CI " +
+			"via github-ocean. Requires `agent_id` and `repository`. Set `execution_identity` to a service account " +
+			"so Port injects MCP when the Ocean action supports it.",
+		Attributes: map[string]schema.Attribute{
+			"installation_id": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "GitHub Ocean installation ID. Omit only when the org has exactly one GitHub installation.",
+			},
+			"agent_id": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "`_agent` entity identifier for the GitHub CI agent that runs this stage.",
+			},
+			"repository": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "GitHub repository URL where the CI agent works.",
+			},
+			"execution_identity": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Execution identity as a JSON object (`type` = `service_account`).",
 			},
 		},
 	}

@@ -190,6 +190,24 @@ func applyExecutorSettingsToModel(stage *StageModel, executor string, raw json.R
 			settings.ExecutionIdentity = s
 		}
 		stage.Cursor = settings
+	case "github_ci_managed_agent":
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return err
+		}
+		settings := &GitHubCIExecutorSettingsModel{
+			InstallationID: stringField(body, "installation_id"),
+			AgentID:        stringField(body, "agent_id"),
+			Repository:     stringField(body, "repository"),
+		}
+		if identity, ok := body["execution_identity"]; ok {
+			s, err := utils.GoObjectToTerraformString(identity, true)
+			if err != nil {
+				return err
+			}
+			settings.ExecutionIdentity = s
+		}
+		stage.GitHubCI = settings
 	case "sandbox_agent":
 		var body map[string]any
 		if err := json.Unmarshal(raw, &body); err != nil {

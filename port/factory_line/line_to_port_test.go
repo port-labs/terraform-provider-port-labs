@@ -106,6 +106,27 @@ func TestExecutorSettingsSandboxAgent(t *testing.T) {
 	require.Equal(t, "GITHUB_TOKEN", body["git_access_token"])
 }
 
+func TestExecutorSettingsGitHubCI(t *testing.T) {
+	stage := StageModel{
+		Executor: types.StringValue("github_ci_managed_agent"),
+		GitHubCI: &GitHubCIExecutorSettingsModel{
+			AgentID:           types.StringValue("my-github-ci-agent"),
+			Repository:        types.StringValue("https://github.com/acme/api"),
+			InstallationID:    types.StringValue("gh-install-1"),
+			ExecutionIdentity: types.StringValue(`{"type":"service_account","identifier":"bot@serviceaccounts.getport.io"}`),
+		},
+	}
+	raw, err := executorSettingsFromStage(stage)
+	require.NoError(t, err)
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(raw, &body))
+	require.Equal(t, "my-github-ci-agent", body["agent_id"])
+	require.Equal(t, "https://github.com/acme/api", body["repository"])
+	require.Equal(t, "gh-install-1", body["installation_id"])
+	require.Equal(t, map[string]any{"type": "service_account", "identifier": "bot@serviceaccounts.getport.io"}, body["execution_identity"])
+}
+
 func TestExecutorSettingsCustomWorkflowSubworkflow(t *testing.T) {
 	stage := StageModel{
 		Executor: types.StringValue("custom_workflow"),

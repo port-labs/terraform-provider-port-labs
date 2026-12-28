@@ -38,6 +38,7 @@ type StageModel struct {
 	Claude         *ClaudeExecutorSettingsModel         `tfsdk:"claude_managed_agent"`
 	Devin          *DevinExecutorSettingsModel          `tfsdk:"devin_managed_agent"`
 	Cursor         *CursorExecutorSettingsModel         `tfsdk:"cursor_managed_agent"`
+	GitHubCI       *GitHubCIExecutorSettingsModel       `tfsdk:"github_ci_managed_agent"`
 	SandboxAgent   *SandboxAgentExecutorSettingsModel   `tfsdk:"sandbox_agent"`
 	CustomWorkflow *CustomWorkflowExecutorSettingsModel `tfsdk:"custom_workflow"`
 	Human          *HumanExecutorSettingsModel          `tfsdk:"human"`
@@ -76,6 +77,13 @@ type CursorExecutorSettingsModel struct {
 	Model             types.String `tfsdk:"model"`
 	AutoCreatePR      types.Bool   `tfsdk:"auto_create_pr"`
 	Session           types.String `tfsdk:"session"`
+	ExecutionIdentity types.String `tfsdk:"execution_identity"`
+}
+
+type GitHubCIExecutorSettingsModel struct {
+	InstallationID    types.String `tfsdk:"installation_id"`
+	AgentID           types.String `tfsdk:"agent_id"`
+	Repository        types.String `tfsdk:"repository"`
 	ExecutionIdentity types.String `tfsdk:"execution_identity"`
 }
 

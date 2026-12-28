@@ -56,6 +56,10 @@ func (r *PageResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 
 	if err != nil {
 		if statusCode == 404 {
+			if isHomePageIdentifier(state.Identifier.ValueString()) {
+				resp.Diagnostics.AddError("home page not found", homePageNotFoundDetail)
+				return
+			}
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -83,7 +87,7 @@ func (r *PageResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 		return
 	}
 
-	if state.Identifier.ValueString() == "$home" {
+	if isHomePageIdentifier(state.Identifier.ValueString()) {
 		tflog.Debug(ctx, "$home page is not deletable, unregistering from state")
 		resp.State.RemoveResource(ctx)
 		return
@@ -201,8 +205,12 @@ func (r *PageResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 
-	_, _, err := r.portClient.GetPage(ctx, state.Identifier.ValueString())
+	_, statusCode, err := r.portClient.GetPage(ctx, state.Identifier.ValueString())
 	if err != nil {
+		if statusCode == 404 && isHomePageIdentifier(state.Identifier.ValueString()) {
+			resp.Diagnostics.AddError("home page not found", homePageNotFoundDetail)
+			return
+		}
 		resp.Diagnostics.AddError("failed to get page", err.Error())
 		return
 	}

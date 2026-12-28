@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 )
 
@@ -56,7 +55,7 @@ func (c *PortClient) CreateBlueprint(ctx context.Context, b *Blueprint, createCa
 		return nil, err
 	}
 	var pb PortBody
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +81,7 @@ func (c *PortClient) updateBlueprint(ctx context.Context, b *Blueprint, id strin
 		return nil, err
 	}
 	var pb PortBody
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +107,7 @@ func (c *PortClient) PatchBlueprintRelation(ctx context.Context, blueprintID str
 		return nil, err
 	}
 	var pb PortBody
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +148,7 @@ func (c *PortClient) DeleteBlueprint(ctx context.Context, id string) error {
 		return err
 	}
 	responseBody := make(map[string]interface{})
-	err = json.Unmarshal(resp.Body(), &responseBody)
+	err = unmarshalResponse(resp, &responseBody)
 	if err != nil {
 		return err
 	}
@@ -170,7 +169,7 @@ func (c *PortClient) DeleteBlueprintWithAllEntities(ctx context.Context, id stri
 		return nil, err
 	}
 	var pb PortBody
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return nil, err
 	}

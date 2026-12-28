@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 )
 
@@ -39,7 +38,7 @@ func (c *PortClient) CreateScorecard(ctx context.Context, blueprintID string, sc
 		return nil, err
 	}
 	var pb PortBody
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +60,7 @@ func (c *PortClient) UpdateScorecard(ctx context.Context, blueprintID string, sc
 		return nil, err
 	}
 	var pb PortBody
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +82,7 @@ func (c *PortClient) DeleteScorecard(ctx context.Context, blueprintID string, sc
 		return err
 	}
 	var pb PortBodyDelete
-	err = json.Unmarshal(resp.Body(), &pb)
+	err = unmarshalResponse(resp, &pb)
 	if err != nil {
 		return err
 	}

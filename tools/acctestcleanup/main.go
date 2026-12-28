@@ -92,9 +92,12 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 		return nil
 	}
 
+	reported := map[string]bool{}
 	for _, leftover := range leftovers {
 		if err := port.deleteBlueprint(ctx, leftover.Identifier); err != nil {
-			return err
+			reported[leftover.Identifier] = true
+			_, _ = fmt.Fprintf(out, "Failed %s: %s\n", leftover.Identifier, err)
+			continue
 		}
 		_, _ = fmt.Fprintf(out, "Deleted %s\n", leftover.Identifier)
 	}
@@ -107,16 +110,32 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 	for _, blueprint := range after {
 		stillThere[blueprint.Identifier] = true
 	}
-	remaining := 0
+	deleted, failed := 0, 0
 	for _, leftover := range leftovers {
-		if stillThere[leftover.Identifier] {
-			remaining++
+		identifier := leftover.Identifier
+		switch {
+		case !stillThere[identifier]:
+			deleted++
+			if reported[identifier] {
+				_, _ = fmt.Fprintf(out, "%s is gone, although its deletion reported a failure\n", identifier)
+			}
+		default:
+			failed++
+			if !reported[identifier] {
+				_, _ = fmt.Fprintf(out, "Failed %s: still listed after its deletion\n", identifier)
+			}
 		}
 	}
+
 	_, _ = fmt.Fprintf(out, "Blueprints: %d before, %d after\n", len(before), len(after))
 	printSelection(out, leftovers, skipped)
-	_, _ = fmt.Fprintf(out, "Deleted: %d\n", len(leftovers)-remaining)
+	_, _ = fmt.Fprintf(out, "Deleted: %d\n", deleted)
+	_, _ = fmt.Fprintf(out, "Failed: %d\n", failed)
+	remaining := failed
 	_, _ = fmt.Fprintf(out, "Remaining: %d\n", remaining)
+	if remaining > 0 {
+		_, _ = fmt.Fprintf(out, "::warning::%d leftover blueprints remain\n", remaining)
+	}
 	return nil
 }
 

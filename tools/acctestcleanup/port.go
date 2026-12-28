@@ -36,6 +36,11 @@ func (e *apiError) Error() string {
 	return oneLine(fmt.Sprintf("HTTP %d %s %s", e.status, e.name, e.message))
 }
 
+func hasStatus(err error, status int) bool {
+	var apiErr *apiError
+	return errors.As(err, &apiErr) && apiErr.status == status
+}
+
 // oneLine keeps API text on the line it is printed on, so it cannot start a GitHub workflow command.
 func oneLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
@@ -60,6 +65,13 @@ func (p *portAPI) login(ctx context.Context) error {
 
 func (p *portAPI) call(ctx context.Context, method, path string, result any) error {
 	response, err := p.client.Client.R().SetContext(ctx).Execute(method, path)
+	if err == nil && response.StatusCode() == http.StatusUnauthorized {
+		p.client.Client.SetAuthToken("")
+		if err := p.login(ctx); err != nil {
+			return err
+		}
+		response, err = p.client.Client.R().SetContext(ctx).Execute(method, path)
+	}
 	if err != nil {
 		return errors.New(oneLine(err.Error()))
 	}
@@ -92,5 +104,9 @@ func (p *portAPI) blueprints(ctx context.Context) ([]blueprint, error) {
 }
 
 func (p *portAPI) deleteBlueprint(ctx context.Context, identifier string) error {
-	return p.call(ctx, http.MethodDelete, "/v1/blueprints/"+identifier, nil)
+	err := p.call(ctx, http.MethodDelete, "/v1/blueprints/"+identifier, nil)
+	if hasStatus(err, http.StatusNotFound) {
+		return nil
+	}
+	return err
 }

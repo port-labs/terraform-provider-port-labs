@@ -288,3 +288,97 @@ func TestRejectsArgumentsThatAreNotFlags(t *testing.T) {
 	assert.NotEqual(t, 0, code)
 	assert.Empty(t, port.received(""))
 }
+
+func TestOneFailureDoesNotStopTheRun(t *testing.T) {
+	port := newFakePort(t)
+	forbidden := port.add(utils.GenID(), 48*time.Hour)
+	other := port.add(utils.GenID(), 24*time.Hour)
+	port.handlers["DELETE /v1/blueprints/"+forbidden] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusForbidden, `{"ok": false, "error": "missing_permissions", "message": "Missing scope\n::error::injected"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.False(t, port.has(other))
+	assert.Contains(t, out, "Failed "+forbidden+": HTTP 403 missing_permissions Missing scope ::error::injected\n")
+	assert.Contains(t, out, "Deleted: 1\n")
+	assert.Contains(t, out, "Failed: 1\n")
+	assert.Contains(t, out, "Remaining: 1\n")
+	assert.Contains(t, out, "\n::warning::1 ")
+	assert.NotContains(t, out, "\n::error::")
+}
+
+func TestBlueprintThatIsAlreadyGoneCountsAsDeleted(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+	port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+		port.remove(leftover)
+		respond(w, http.StatusNotFound, `{"ok": false, "error": "not_found", "message": "Blueprint was not found"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, "Deleted "+leftover+"\n")
+	assert.Contains(t, out, "Deleted: 1\n")
+	assert.Contains(t, out, "Failed: 0\n")
+}
+
+func TestSecondListDecidesTheResultOfAGatewayTimeout(t *testing.T) {
+	port := newFakePort(t)
+	gone := port.add(utils.GenID(), 72*time.Hour)
+	stuck := port.add(utils.GenID(), 48*time.Hour)
+	last := port.add(utils.GenID(), 24*time.Hour)
+	gatewayTimeout := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusGatewayTimeout)
+		_, _ = w.Write([]byte("<html><body>504 Gateway Time-out</body></html>"))
+	}
+	port.handlers["DELETE /v1/blueprints/"+stuck] = gatewayTimeout
+	port.handlers["DELETE /v1/blueprints/"+gone] = func(w http.ResponseWriter, r *http.Request) {
+		port.remove(gone)
+		gatewayTimeout(w, r)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.False(t, port.has(last))
+	assert.Contains(t, out, "Failed "+stuck+": HTTP 504\n")
+	assert.Contains(t, out, "Deleted: 2\n")
+	assert.Contains(t, out, "Failed: 1\n")
+}
+
+func TestLogsInAgainWhenTheTokenExpires(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+	port.handlers[listRequest] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, `{"ok": true, "blueprints": [`+strings.Join(port.list(), ",")+`]}`)
+		port.mu.Lock()
+		defer port.mu.Unlock()
+		port.token = "expired"
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.False(t, port.has(leftover))
+	assert.Len(t, port.received(loginRequest), 2)
+	assert.Len(t, port.received("DELETE"), 2)
+}
+
+func TestLogsInAgainOnlyOncePerRequest(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+	port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusUnauthorized, `{"ok": false, "error": "unauthorized"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, "Failed "+leftover+": HTTP 401 unauthorized\n")
+	assert.Len(t, port.received(loginRequest), 2)
+	assert.Len(t, port.received("DELETE"), 2)
+}

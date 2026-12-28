@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/consts"
@@ -26,8 +27,11 @@ const (
 var leftoverIdentifier = regexp.MustCompile(`^t--[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type options struct {
-	listOnly     bool
-	maxRemaining int
+	listOnly            bool
+	maxRemaining        int
+	timeBudget          time.Duration
+	pollInterval        time.Duration
+	entityDeleteTimeout time.Duration
 }
 
 func main() {
@@ -40,6 +44,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	flags.SetOutput(out)
 	flags.BoolVar(&opts.listOnly, "list-only", false, "list the leftovers without deleting them")
 	flags.IntVar(&opts.maxRemaining, "max-remaining", 20, "fail when more leftovers than this remain")
+	flags.DurationVar(&opts.timeBudget, "time-budget", 90*time.Minute, "stop deleting after this time")
+	flags.DurationVar(&opts.pollInterval, "poll-interval", 5*time.Second, "time between checks of an entity deletion")
+	flags.DurationVar(&opts.entityDeleteTimeout, "entity-delete-timeout", 5*time.Minute, "time to wait for one entity deletion")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -82,6 +89,7 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 		return fmt.Errorf("could not list the blueprints: %w", err)
 	}
 	leftovers, skipped := selectLeftovers(before, start.Add(-minLeftoverAge))
+	rolesBefore := describeRoleCount(ctx, port)
 
 	if opts.listOnly {
 		for _, leftover := range leftovers {
@@ -89,12 +97,25 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 		}
 		_, _ = fmt.Fprintf(out, "Blueprints: %d\n", len(before))
 		printSelection(out, leftovers, skipped)
+		_, _ = fmt.Fprintf(out, "Roles: %s\n", rolesBefore)
 		return nil
 	}
 
+	deleteCtx, cancel := context.WithDeadline(ctx, start.Add(opts.timeBudget))
+	defer cancel()
+	attempted := 0
 	reported := map[string]bool{}
 	for _, leftover := range leftovers {
-		if err := port.deleteBlueprint(ctx, leftover.Identifier); err != nil {
+		if deleteCtx.Err() != nil {
+			_, _ = fmt.Fprintf(out, "Stopped deleting: the time budget of %s ended\n", opts.timeBudget)
+			break
+		}
+		attempted++
+		err := port.deleteBlueprint(deleteCtx, leftover.Identifier)
+		if hasDependents(err) {
+			err = port.deleteBlueprintWithEntities(deleteCtx, leftover.Identifier, opts.pollInterval, opts.entityDeleteTimeout)
+		}
+		if err != nil {
 			reported[leftover.Identifier] = true
 			_, _ = fmt.Fprintf(out, "Failed %s: %s\n", leftover.Identifier, err)
 			continue
@@ -110,8 +131,8 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 	for _, blueprint := range after {
 		stillThere[blueprint.Identifier] = true
 	}
-	deleted, failed := 0, 0
-	for _, leftover := range leftovers {
+	deleted, failed, notAttempted := 0, 0, 0
+	for i, leftover := range leftovers {
 		identifier := leftover.Identifier
 		switch {
 		case !stillThere[identifier]:
@@ -119,6 +140,8 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 			if reported[identifier] {
 				_, _ = fmt.Fprintf(out, "%s is gone, although its deletion reported a failure\n", identifier)
 			}
+		case i >= attempted:
+			notAttempted++
 		default:
 			failed++
 			if !reported[identifier] {
@@ -131,8 +154,13 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 	printSelection(out, leftovers, skipped)
 	_, _ = fmt.Fprintf(out, "Deleted: %d\n", deleted)
 	_, _ = fmt.Fprintf(out, "Failed: %d\n", failed)
-	remaining := failed
+	_, _ = fmt.Fprintf(out, "Not attempted: %d\n", notAttempted)
+	remaining := failed + notAttempted
 	_, _ = fmt.Fprintf(out, "Remaining: %d\n", remaining)
+	_, _ = fmt.Fprintf(out, "Roles: %s before, %s after\n", rolesBefore, describeRoleCount(ctx, port))
+	if remaining > opts.maxRemaining {
+		return fmt.Errorf("%d leftover blueprints remain, more than the limit of %d", remaining, opts.maxRemaining)
+	}
 	if remaining > 0 {
 		_, _ = fmt.Fprintf(out, "::warning::%d leftover blueprints remain\n", remaining)
 	}
@@ -156,6 +184,14 @@ func selectLeftovers(blueprints []blueprint, cutoff time.Time) ([]blueprint, int
 	}
 	slices.SortFunc(leftovers, func(a, b blueprint) int { return a.CreatedAt.Compare(*b.CreatedAt) })
 	return leftovers, skipped
+}
+
+func describeRoleCount(ctx context.Context, port *portAPI) string {
+	count, err := port.roleCount(ctx)
+	if err != nil {
+		return "unavailable"
+	}
+	return strconv.Itoa(count)
 }
 
 func printSelection(out io.Writer, leftovers []blueprint, skipped int) {

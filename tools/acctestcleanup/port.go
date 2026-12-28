@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/cli"
+	"github.com/port-labs/terraform-provider-port-labs/v2/internal/consts"
 )
 
 // requestTimeout is above the 60s timeout of Port's gateway, so that its answer arrives first.
@@ -39,6 +41,11 @@ func (e *apiError) Error() string {
 func hasStatus(err error, status int) bool {
 	var apiErr *apiError
 	return errors.As(err, &apiErr) && apiErr.status == status
+}
+
+func hasDependents(err error) bool {
+	var apiErr *apiError
+	return errors.As(err, &apiErr) && apiErr.status == http.StatusUnprocessableEntity && apiErr.name == "has_dependents"
 }
 
 // oneLine keeps API text on the line it is printed on, so it cannot start a GitHub workflow command.
@@ -103,10 +110,52 @@ func (p *portAPI) blueprints(ctx context.Context) ([]blueprint, error) {
 	return body.Blueprints, nil
 }
 
+func (p *portAPI) roleCount(ctx context.Context) (int, error) {
+	var body struct{ Roles []struct{} }
+	if err := p.call(ctx, http.MethodGet, "/v1/roles", &body); err != nil {
+		return 0, err
+	}
+	if body.Roles == nil {
+		return 0, errors.New("the response has no roles")
+	}
+	return len(body.Roles), nil
+}
+
 func (p *portAPI) deleteBlueprint(ctx context.Context, identifier string) error {
 	err := p.call(ctx, http.MethodDelete, "/v1/blueprints/"+identifier, nil)
 	if hasStatus(err, http.StatusNotFound) {
 		return nil
 	}
 	return err
+}
+
+// deleteBlueprintWithEntities waits until the blueprint is gone, because Port deletes it only after
+// the migration that deletes its entities is completed.
+func (p *portAPI) deleteBlueprintWithEntities(ctx context.Context, identifier string, pollInterval, timeout time.Duration) error {
+	var started struct{ MigrationID string }
+	err := p.call(ctx, http.MethodDelete, "/v1/blueprints/"+identifier+"/all-entities?delete_blueprint=true", &started)
+	if hasStatus(err, http.StatusNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		if err := p.call(ctx, http.MethodGet, "/v1/blueprints/"+identifier, nil); hasStatus(err, http.StatusNotFound) {
+			return nil
+		}
+		var body struct{ Migration struct{ Status string } }
+		err := p.call(ctx, http.MethodGet, "/v1/migrations/"+url.PathEscape(started.MigrationID), &body)
+		if status := body.Migration.Status; err == nil && (status == consts.Failure || status == consts.Cancelled) {
+			return fmt.Errorf("the deletion of its entities ended with status %s", status)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("the deletion of its entities is still pending")
+		case <-time.After(pollInterval):
+		}
+	}
 }

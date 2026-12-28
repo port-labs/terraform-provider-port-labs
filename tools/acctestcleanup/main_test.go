@@ -100,6 +100,7 @@ func (p *fakePort) login(w http.ResponseWriter, r *http.Request) {
 	assert.NoError(p.t, json.NewDecoder(r.Body).Decode(&body))
 	assert.Equal(p.t, testClientID, body.ClientID)
 	assert.Equal(p.t, testClientSecret, body.ClientSecret)
+	assert.Empty(p.t, r.Header.Get("Authorization"))
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -161,6 +162,7 @@ func (p *fakePort) cleanup(args ...string) (int, string) {
 		"PORT_CLIENT_SECRET": testClientSecret,
 		"PORT_BASE_URL":      p.server.URL,
 	}
+	args = append([]string{"-poll-interval=1ms"}, args...)
 	var out strings.Builder
 	code := run(context.Background(), args, func(key string) string { return env[key] }, &out)
 	return code, out.String()
@@ -346,6 +348,7 @@ func TestSecondListDecidesTheResultOfAGatewayTimeout(t *testing.T) {
 	require.Equal(t, 0, code, out)
 	assert.False(t, port.has(last))
 	assert.Contains(t, out, "Failed "+stuck+": HTTP 504\n")
+	assert.Contains(t, out, gone+" is gone, although its deletion reported a failure\n")
 	assert.Contains(t, out, "Deleted: 2\n")
 	assert.Contains(t, out, "Failed: 1\n")
 }
@@ -353,8 +356,8 @@ func TestSecondListDecidesTheResultOfAGatewayTimeout(t *testing.T) {
 func TestLogsInAgainWhenTheTokenExpires(t *testing.T) {
 	port := newFakePort(t)
 	leftover := port.add(utils.GenID(), 48*time.Hour)
-	port.handlers[listRequest] = func(w http.ResponseWriter, _ *http.Request) {
-		respond(w, http.StatusOK, `{"ok": true, "blueprints": [`+strings.Join(port.list(), ",")+`]}`)
+	port.handlers[rolesRequest] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, `{"ok": true, "roles": []}`)
 		port.mu.Lock()
 		defer port.mu.Unlock()
 		port.token = "expired"
@@ -381,4 +384,211 @@ func TestLogsInAgainOnlyOncePerRequest(t *testing.T) {
 	assert.Contains(t, out, "Failed "+leftover+": HTTP 401 unauthorized\n")
 	assert.Len(t, port.received(loginRequest), 2)
 	assert.Len(t, port.received("DELETE"), 2)
+}
+
+// addWithEntities adds a leftover that only the deletion with all its entities can remove.
+// That deletion starts a migration, which the test serves at migrationRequest.
+func (p *fakePort) addWithEntities() (identifier, migrationRequest string) {
+	identifier = p.add(utils.GenID(), 48*time.Hour)
+	p.handlers["DELETE /v1/blueprints/"+identifier] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusUnprocessableEntity, `{"ok": false, "error": "has_dependents", "message": "Blueprint has entities"}`)
+	}
+	p.handlers["DELETE /v1/blueprints/"+identifier+"/all-entities?delete_blueprint=true"] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, `{"ok": true, "migrationId": "migration-1"}`)
+	}
+	return identifier, "GET /v1/migrations/migration-1"
+}
+
+func migrationHandler(status string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, `{"ok": true, "migration": {"id": "migration-1", "status": "`+status+`"}}`)
+	}
+}
+
+func TestDeletesLeftoversThatHaveEntities(t *testing.T) {
+	port := newFakePort(t)
+	leftover, migrationRequest := port.addWithEntities()
+	port.handlers[migrationRequest] = migrationHandler("COMPLETED")
+	polls := 0
+	port.handlers["GET /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+		polls++
+		if polls < 4 {
+			respond(w, http.StatusOK, `{"ok": true}`)
+			return
+		}
+		port.remove(leftover)
+		respond(w, http.StatusNotFound, `{"ok": false, "error": "not_found"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, []string{
+		"DELETE /v1/blueprints/" + leftover,
+		"DELETE /v1/blueprints/" + leftover + "/all-entities?delete_blueprint=true",
+	}, port.received("DELETE"))
+	assert.Contains(t, out, "Deleted "+leftover+"\n")
+	assert.Contains(t, out, "Deleted: 1\n")
+	assert.Contains(t, out, "Remaining: 0\n")
+}
+
+func TestUnfinishedEntityDeletionDoesNotStopTheRun(t *testing.T) {
+	for status, expected := range map[string]string{
+		"FAILURE":   "ended with status FAILURE",
+		"CANCELLED": "ended with status CANCELLED",
+		"RUNNING":   "still pending",
+	} {
+		t.Run(status, func(t *testing.T) {
+			port := newFakePort(t)
+			leftover, migrationRequest := port.addWithEntities()
+			port.handlers[migrationRequest] = migrationHandler(status)
+			next := port.add(utils.GenID(), 24*time.Hour)
+
+			code, out := port.cleanup("-entity-delete-timeout=300ms")
+
+			require.Equal(t, 0, code, out)
+			assert.False(t, port.has(next))
+			assert.Regexp(t, "(?m)^Failed "+leftover+": .*"+expected, out)
+			assert.Contains(t, out, "Deleted: 1\n")
+			assert.Contains(t, out, "Failed: 1\n")
+		})
+	}
+}
+
+func TestReportsARefusedEntityDeletion(t *testing.T) {
+	port := newFakePort(t)
+	leftover, _ := port.addWithEntities()
+	port.handlers["DELETE /v1/blueprints/"+leftover+"/all-entities?delete_blueprint=true"] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusForbidden, `{"ok": false, "error": "cannot_delete_blueprint_entities", "message": "Required relation"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, "Failed "+leftover+": HTTP 403 cannot_delete_blueprint_entities Required relation\n")
+}
+
+func TestFailsWhenTooManyLeftoversRemain(t *testing.T) {
+	for _, test := range []struct {
+		remaining int
+		args      []string
+		code      int
+	}{
+		{remaining: 1, args: []string{"-max-remaining=1"}, code: 0},
+		{remaining: 2, args: []string{"-max-remaining=1"}, code: 1},
+		{remaining: 20, code: 0},
+		{remaining: 21, code: 1},
+	} {
+		t.Run(fmt.Sprintf("%d remaining %v", test.remaining, test.args), func(t *testing.T) {
+			port := newFakePort(t)
+			for range test.remaining {
+				leftover := port.add(utils.GenID(), 48*time.Hour)
+				port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+					respond(w, http.StatusInternalServerError, `{"ok": false, "error": "internal_error"}`)
+				}
+			}
+
+			code, out := port.cleanup(test.args...)
+
+			assert.Equal(t, test.code, code, out)
+			assert.Contains(t, out, fmt.Sprintf("Remaining: %d\n", test.remaining))
+		})
+	}
+}
+
+func TestStopsDeletingWhenTheTimeBudgetEnds(t *testing.T) {
+	port := newFakePort(t)
+	slow := port.add(utils.GenID(), 48*time.Hour)
+	port.add(utils.GenID(), 24*time.Hour)
+	port.handlers["DELETE /v1/blueprints/"+slow] = func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}
+
+	code, out := port.cleanup("-time-budget=500ms")
+
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, []string{"DELETE /v1/blueprints/" + slow}, port.received("DELETE"))
+	assert.Contains(t, out, "Blueprints: 2 before, 2 after\n")
+	assert.Contains(t, out, "Failed: 1\n")
+	assert.Contains(t, out, "Not attempted: 1\n")
+	assert.Contains(t, out, "Remaining: 2\n")
+}
+
+func TestPrintsTheRoleCount(t *testing.T) {
+	port := newFakePort(t)
+	port.add(utils.GenID(), 48*time.Hour)
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, "Roles: 2 before, 1 after\n")
+}
+
+func TestUnavailableRoleCountDoesNotFailTheRun(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+	port.handlers[rolesRequest] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusNotFound, `{"ok": false, "error": "not_found"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.False(t, port.has(leftover))
+	assert.Contains(t, out, "Roles: unavailable before, unavailable after\n")
+}
+
+func TestFailsWhenTheSecondListFails(t *testing.T) {
+	for name, body := range map[string]string{
+		"error status":  "",
+		"no blueprints": `{"ok": true}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			port := newFakePort(t)
+			leftover := port.add(utils.GenID(), 48*time.Hour)
+			port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+				port.handlers[listRequest] = func(w http.ResponseWriter, _ *http.Request) {
+					if body == "" {
+						w.WriteHeader(http.StatusBadGateway)
+						return
+					}
+					respond(w, http.StatusOK, body)
+				}
+				respond(w, http.StatusOK, `{"ok": true}`)
+			}
+
+			code, out := port.cleanup()
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, out, "could not list the blueprints after the cleanup")
+		})
+	}
+}
+
+func TestBlueprintStillListedAfterItsDeletionCountsAsFailed(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+	port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, `{"ok": true}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, "Failed "+leftover+": still listed after its deletion\n")
+	assert.Contains(t, out, "Deleted: 0\n")
+	assert.Contains(t, out, "Failed: 1\n")
+}
+
+func TestDeletesEntitiesOnlyWhenTheyBlockTheDeletion(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+	port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusUnprocessableEntity, `{"ok": false, "error": "invalid_request"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, []string{"DELETE /v1/blueprints/" + leftover}, port.received("DELETE"))
 }

@@ -1,0 +1,38 @@
+name: Clean Up Acceptance Test Org
+on:
+  schedule:
+    # Acceptance tests rarely run between 01:00 and 06:00 UTC, and share a queue with this job.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      list_only:
+        description: "Only list the leftover blueprints. A run that deletes waits in the acceptance tests queue, where it can replace a waiting test run or be replaced by one."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    name: Delete leftover blueprints
+    runs-on: ubuntu-latest
+    # Longer than the program's 90 minute time budget, so that it always prints its summary.
+    timeout-minutes: 110
+    # Shares the lock of the acceptance tests; list-only runs change nothing, so they never wait.
+    concurrency:
+      group: ${{ inputs.list_only && format('acctest-cleanup-list-{0}', github.run_id) || 'acctest' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: "go.mod"
+          cache: true
+      - name: Clean up
+        env:
+          PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+          PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+          PORT_BASE_URL: ${{ secrets.PORT_BASE_URL }}
+          LIST_ONLY: ${{ inputs.list_only || false }}
+        run: go run ./tools/acctestcleanup -list-only="$LIST_ONLY"

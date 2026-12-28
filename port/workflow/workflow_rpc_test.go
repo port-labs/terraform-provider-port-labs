@@ -780,3 +780,199 @@ func TestWorkflowRPCDecisionCriteriaKeysMustBeNonEmpty(t *testing.T) {
 
 	assert.Equal(t, []string{"Invalid Attribute Value Length"}, rpcErrorSummaries(validateResourceConfig(t, server, configValue(t, resourceType, config))))
 }
+
+// rpcInputConfig takes the connections that follow the one from the trigger to the input node.
+func rpcInputConfig(connections ...any) configObject {
+	return configObject{
+		"identifier": "rpc_input",
+		"title":      "RPC input regression",
+		"node": configList{
+			configObject{
+				"identifier":    "trigger",
+				"event_trigger": configObject{"type": consts.EntityCreated, "blueprint_identifier": "service"},
+			},
+			configObject{
+				"identifier": "approval",
+				"input": configObject{
+					"timeout_minutes": 60,
+					"user_inputs": configObject{
+						"buttons": configList{configObject{"identifier": "approve", "label": "Approve", "variant": "PRIMARY"}},
+					},
+					"outlets": configList{configObject{"identifier": "approve", "num_of_responders": 1}},
+				},
+			},
+			configObject{"identifier": "deploy", "webhook": configObject{"url": "https://example.invalid/deploy"}},
+			configObject{"identifier": "expired", "webhook": configObject{"url": "https://example.invalid/expired"}},
+		},
+		"connections": append(configList{
+			configObject{"source_identifier": "trigger", "target_identifier": "approval"},
+		}, connections...),
+	}
+}
+
+func TestWorkflowRPCInputConnections(t *testing.T) {
+	server, resourceType := newWorkflowRPCServer(t, nil)
+	outlet := configObject{"source_identifier": "approval", "target_identifier": "deploy", "source_outlet_identifier": "approve"}
+	timeout := configObject{"source_identifier": "approval", "target_identifier": "expired", "fallback": true}
+	for _, tc := range []struct {
+		name       string
+		edges      configList
+		want       []string
+		wantDetail string
+	}{
+		{name: "outlet and fallback accepted", edges: configList{outlet, timeout}},
+		{name: "fallback only accepted", edges: configList{timeout}},
+		{
+			name: "second fallback",
+			edges: configList{
+				timeout,
+				configObject{"source_identifier": "approval", "target_identifier": "deploy", "fallback": true},
+			},
+			want: []string{"Duplicate connection source"},
+		},
+		{
+			name:  "neither outlet nor fallback",
+			edges: configList{configObject{"source_identifier": "approval", "target_identifier": "deploy"}},
+			want:  []string{"Missing outlet"},
+		},
+		{
+			name:       "fallback from a webhook node",
+			edges:      configList{outlet, configObject{"source_identifier": "deploy", "target_identifier": "expired", "fallback": true}},
+			want:       []string{"Invalid fallback"},
+			wantDetail: "`fallback` is only supported for connections leaving a `condition` or `input` node, not a \"WEBHOOK\" node.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diagnostics := validateResourceConfig(t, server, configValue(t, resourceType, rpcInputConfig(tc.edges...)))
+			require.Equal(t, tc.want, rpcErrorSummaries(diagnostics))
+			if tc.wantDetail != "" {
+				assert.Equal(t, tc.wantDetail, rpcErrorDiagnostics(diagnostics)[0].Detail)
+			}
+		})
+	}
+}
+
+// newStoringWorkflowAPI returns the last workflow body it was sent, which a test can edit like the UI does.
+func newStoringWorkflowAPI(t *testing.T) (*cli.PortClient, *map[string]any) {
+	t.Helper()
+	stored := &map[string]any{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/workflows", "PUT /v1/workflows/rpc_input":
+			*stored = map[string]any{}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(stored))
+		case "GET /v1/workflows/rpc_input":
+		default:
+			t.Errorf("unexpected API request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"ok": true, "workflow": *stored}))
+	}))
+	t.Cleanup(api.Close)
+	return &cli.PortClient{Client: resty.New().SetBaseURL(api.URL), JSONEscapeHTML: true}, stored
+}
+
+func applyWorkflow(t *testing.T, server tfprotov6.ProviderServer, config, prior tftypes.Value) tftypes.Value {
+	t.Helper()
+	requireNoErrorDiagnostics(t, validateResourceConfig(t, server, config))
+	planned := planResourceChange(t, server, config, prior)
+	applied, err := server.ApplyResourceChange(context.Background(), &tfprotov6.ApplyResourceChangeRequest{
+		TypeName:       "port_workflow",
+		Config:         dynamicValue(t, config),
+		PriorState:     dynamicValue(t, prior),
+		PlannedState:   planned.PlannedState,
+		PlannedPrivate: planned.PlannedPrivate,
+	})
+	require.NoError(t, err)
+	requireNoErrorDiagnostics(t, applied.Diagnostics)
+	state, err := applied.NewState.Unmarshal(config.Type())
+	require.NoError(t, err)
+	return state
+}
+
+func refreshWorkflow(t *testing.T, server tfprotov6.ProviderServer, state tftypes.Value) tftypes.Value {
+	t.Helper()
+	read, err := server.ReadResource(context.Background(), &tfprotov6.ReadResourceRequest{TypeName: "port_workflow", CurrentState: dynamicValue(t, state)})
+	require.NoError(t, err)
+	requireNoErrorDiagnostics(t, read.Diagnostics)
+	refreshed, err := read.NewState.Unmarshal(state.Type())
+	require.NoError(t, err)
+	return refreshed
+}
+
+func planWorkflow(t *testing.T, server tfprotov6.ProviderServer, config, prior tftypes.Value) tftypes.Value {
+	t.Helper()
+	requireNoErrorDiagnostics(t, validateResourceConfig(t, server, config))
+	planned, err := planResourceChange(t, server, config, prior).PlannedState.Unmarshal(config.Type())
+	require.NoError(t, err)
+	return planned
+}
+
+func TestWorkflowRPCInputTimeoutBranchLifecycle(t *testing.T) {
+	client, stored := newStoringWorkflowAPI(t)
+	server, resourceType := newWorkflowRPCServer(t, client)
+	config := rpcInputConfig(
+		configObject{"source_identifier": "approval", "target_identifier": "deploy", "source_outlet_identifier": "approve"},
+		configObject{"source_identifier": "approval", "target_identifier": "expired", "fallback": true},
+	)
+	wantSent := []any{
+		map[string]any{"sourceIdentifier": "trigger", "targetIdentifier": "approval"},
+		map[string]any{"sourceIdentifier": "approval", "targetIdentifier": "deploy", "sourceOutletIdentifier": "approve"},
+		map[string]any{"sourceIdentifier": "approval", "targetIdentifier": "expired", "fallback": true},
+	}
+
+	state := tftypes.NewValue(resourceType, nil)
+	for _, title := range []string{"Created", "Renamed"} {
+		config["title"] = title
+		value := configValue(t, resourceType, config)
+
+		state = applyWorkflow(t, server, value, state)
+		assert.Equal(t, title, (*stored)["title"])
+		assert.Equal(t, wantSent, (*stored)["connections"])
+
+		state = refreshWorkflow(t, server, state)
+		assert.True(t, planWorkflow(t, server, value, state).Equal(state), "%s workflow did not produce a no-op plan after refresh", title)
+	}
+}
+
+// A timeout branch added in the UI is in the API response but not in the state.
+func TestWorkflowRPCInputTimeoutBranchAdoption(t *testing.T) {
+	client, stored := newStoringWorkflowAPI(t)
+	server, resourceType := newWorkflowRPCServer(t, client)
+	connectionsPath := tftypes.NewAttributePath().WithAttributeName("connections")
+	outlet := configObject{"source_identifier": "approval", "target_identifier": "deploy", "source_outlet_identifier": "approve"}
+	timeout := configObject{"source_identifier": "approval", "target_identifier": "expired", "fallback": true}
+
+	undeclared := configValue(t, resourceType, rpcInputConfig(outlet))
+	declaredLast := configValue(t, resourceType, rpcInputConfig(outlet, timeout))
+	declaredFirst := configValue(t, resourceType, rpcInputConfig(timeout, outlet))
+
+	state := applyWorkflow(t, server, undeclared, tftypes.NewValue(resourceType, nil))
+	(*stored)["connections"] = append((*stored)["connections"].([]any),
+		map[string]any{"sourceIdentifier": "approval", "targetIdentifier": "expired", "fallback": true})
+	state = refreshWorkflow(t, server, state)
+
+	t.Run("undeclared branch is planned for removal", func(t *testing.T) {
+		assert.True(t, valueAt(t, state, connectionsPath).Equal(valueAt(t, declaredLast, connectionsPath)), "refresh must show the branch built in the UI")
+		planned := planWorkflow(t, server, undeclared, state)
+		assert.True(t, valueAt(t, planned, connectionsPath).Equal(valueAt(t, undeclared, connectionsPath)))
+	})
+
+	t.Run("branch declared last is a no-op", func(t *testing.T) {
+		assert.True(t, planWorkflow(t, server, declaredLast, state).Equal(state))
+	})
+
+	t.Run("branch declared before the outlet is reordered once and kept", func(t *testing.T) {
+		assert.False(t, planWorkflow(t, server, declaredFirst, state).Equal(state))
+
+		reordered := refreshWorkflow(t, server, applyWorkflow(t, server, declaredFirst, state))
+		assert.Equal(t, []any{
+			map[string]any{"sourceIdentifier": "trigger", "targetIdentifier": "approval"},
+			map[string]any{"sourceIdentifier": "approval", "targetIdentifier": "expired", "fallback": true},
+			map[string]any{"sourceIdentifier": "approval", "targetIdentifier": "deploy", "sourceOutletIdentifier": "approve"},
+		}, (*stored)["connections"])
+		assert.True(t, planWorkflow(t, server, declaredFirst, reordered).Equal(reordered))
+	})
+}

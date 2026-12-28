@@ -666,21 +666,22 @@ func validateConnections(resp *resource.ValidateConfigResponse, connections []Co
 					detail,
 				)
 			}
-			if hasFallback && sourceType == consts.InputNode {
-				resp.Diagnostics.AddAttributeError(
-					connectionPath.AtName("fallback"),
-					"Invalid fallback",
-					"`fallback` is only supported for connections leaving a `condition` node.",
-				)
-			}
 			continue
 		}
 
-		if hasOutlet || hasFallback {
+		// Past this point the source does not branch, so it has neither outlets nor a fallback.
+		if hasFallback {
+			resp.Diagnostics.AddAttributeError(
+				connectionPath.AtName("fallback"),
+				"Invalid fallback",
+				fmt.Sprintf("`fallback` is only supported for connections leaving a `condition` or `input` node, not a %q node.", sourceType),
+			)
+		}
+		if hasOutlet {
 			resp.Diagnostics.AddAttributeError(
 				connectionPath,
 				"Invalid connection",
-				fmt.Sprintf("Connections leaving a %q node cannot set `source_outlet_identifier` or `fallback`.", sourceType),
+				fmt.Sprintf("Connections leaving a %q node cannot set `source_outlet_identifier`.", sourceType),
 			)
 		}
 	}

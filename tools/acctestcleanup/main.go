@@ -1,4 +1,4 @@
-// Command acctestcleanup deletes leftover blueprints from the acceptance test organization.
+// Command acctestcleanup deletes leftover test resources from the acceptance test organization.
 package main
 
 import (
@@ -10,8 +10,8 @@ import (
 	"io"
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/port-labs/terraform-provider-port-labs/v2/internal/consts"
@@ -84,74 +84,58 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 		return fmt.Errorf("the credentials do not belong to the acceptance test organization %s", acceptanceTestOrgID)
 	}
 
-	before, err := port.blueprints(ctx)
-	if err != nil {
-		return fmt.Errorf("could not list the blueprints: %w", err)
-	}
-	leftovers, skipped := selectLeftovers(before, start.Add(-minLeftoverAge))
 	rolesBefore := describeRoleCount(ctx, port)
-
-	if opts.listOnly {
-		for _, leftover := range leftovers {
-			_, _ = fmt.Fprintf(out, "%s created %s\n", leftover.Identifier, leftover.CreatedAt.Format(time.RFC3339))
-		}
-		_, _ = fmt.Fprintf(out, "Blueprints: %d\n", len(before))
-		printSelection(out, leftovers, skipped)
-		_, _ = fmt.Fprintf(out, "Roles: %s\n", rolesBefore)
-		return nil
-	}
-
 	deleteCtx, cancel := context.WithDeadline(ctx, start.Add(opts.timeBudget))
 	defer cancel()
-	attempted := 0
-	reported := map[string]bool{}
-	for _, leftover := range leftovers {
-		if deleteCtx.Err() != nil {
-			_, _ = fmt.Fprintf(out, "Stopped deleting: the time budget of %s ended\n", opts.timeBudget)
-			break
-		}
-		attempted++
-		err := port.deleteBlueprint(deleteCtx, leftover.Identifier)
-		if hasDependents(err) {
-			err = port.deleteBlueprintWithEntities(deleteCtx, leftover.Identifier, opts.pollInterval, opts.entityDeleteTimeout)
-		}
+	var selections []*selection
+	var problems []string
+	found, skipped := 0, 0
+	for _, resourceType := range port.resourceTypes(opts) {
+		before, err := resourceType.list(ctx)
 		if err != nil {
-			reported[leftover.Identifier] = true
-			_, _ = fmt.Fprintf(out, "Failed %s: %s\n", leftover.Identifier, err)
+			problems = append(problems, fmt.Sprintf("could not list the %ss: %s", resourceType.name, err))
 			continue
 		}
-		_, _ = fmt.Fprintf(out, "Deleted %s\n", leftover.Identifier)
-	}
-
-	after, err := port.blueprints(ctx)
-	if err != nil {
-		return fmt.Errorf("could not list the blueprints after the cleanup: %w", err)
-	}
-	stillThere := map[string]bool{}
-	for _, blueprint := range after {
-		stillThere[blueprint.Identifier] = true
-	}
-	deleted, failed, notAttempted := 0, 0, 0
-	for i, leftover := range leftovers {
-		identifier := leftover.Identifier
-		switch {
-		case !stillThere[identifier]:
-			deleted++
-			if reported[identifier] {
-				_, _ = fmt.Fprintf(out, "%s is gone, although its deletion reported a failure\n", identifier)
+		selected := selectLeftovers(resourceType, before, start.Add(-minLeftoverAge))
+		selections = append(selections, selected)
+		found += len(selected.leftovers)
+		skipped += selected.skipped
+		if opts.listOnly {
+			for _, leftover := range selected.leftovers {
+				_, _ = fmt.Fprintf(out, "%s %s created %s\n", resourceType.name, leftover.identifier, leftover.createdAt.Format(time.RFC3339))
 			}
-		case i >= attempted:
-			notAttempted++
-		default:
-			failed++
-			if !reported[identifier] {
-				_, _ = fmt.Fprintf(out, "Failed %s: still listed after its deletion\n", identifier)
-			}
+			continue
 		}
+		selected.deleteLeftovers(deleteCtx, out)
 	}
 
-	_, _ = fmt.Fprintf(out, "Blueprints: %d before, %d after\n", len(before), len(after))
-	printSelection(out, leftovers, skipped)
+	if opts.listOnly {
+		for _, selected := range selections {
+			_, _ = fmt.Fprintf(out, "%s: %d\n", selected.title(), selected.before)
+		}
+		printSelection(out, found, skipped)
+		_, _ = fmt.Fprintf(out, "Roles: %s\n", rolesBefore)
+		return joinProblems(problems)
+	}
+
+	deleted, failed, notAttempted := 0, 0, 0
+	for _, selected := range selections {
+		after, err := selected.list(ctx)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("could not list the %ss after the cleanup: %s", selected.name, err))
+			continue
+		}
+		_, _ = fmt.Fprintf(out, "%s: %d before, %d after\n", selected.title(), selected.before, len(after))
+		result := selected.compare(after, out)
+		deleted += result.deleted
+		failed += result.failed
+		notAttempted += result.notAttempted
+	}
+
+	if notAttempted > 0 {
+		_, _ = fmt.Fprintf(out, "Stopped deleting: the time budget of %s ended\n", opts.timeBudget)
+	}
+	printSelection(out, found, skipped)
 	_, _ = fmt.Fprintf(out, "Deleted: %d\n", deleted)
 	_, _ = fmt.Fprintf(out, "Failed: %d\n", failed)
 	_, _ = fmt.Fprintf(out, "Not attempted: %d\n", notAttempted)
@@ -159,31 +143,18 @@ func cleanup(ctx context.Context, opts options, getenv func(string) string, out 
 	_, _ = fmt.Fprintf(out, "Remaining: %d\n", remaining)
 	_, _ = fmt.Fprintf(out, "Roles: %s before, %s after\n", rolesBefore, describeRoleCount(ctx, port))
 	if remaining > opts.maxRemaining {
-		return fmt.Errorf("%d leftover blueprints remain, more than the limit of %d", remaining, opts.maxRemaining)
+		problems = append(problems, fmt.Sprintf("%d leftovers remain, more than the limit of %d", remaining, opts.maxRemaining))
+	} else if remaining > 0 {
+		_, _ = fmt.Fprintf(out, "::warning::%d leftovers remain\n", remaining)
 	}
-	if remaining > 0 {
-		_, _ = fmt.Fprintf(out, "::warning::%d leftover blueprints remain\n", remaining)
-	}
-	return nil
+	return joinProblems(problems)
 }
 
-// selectLeftovers returns the test blueprints created before the cutoff, oldest first,
-// and the number of test blueprints that are newer or have no creation date.
-func selectLeftovers(blueprints []blueprint, cutoff time.Time) ([]blueprint, int) {
-	var leftovers []blueprint
-	skipped := 0
-	for _, blueprint := range blueprints {
-		if !leftoverIdentifier.MatchString(blueprint.Identifier) {
-			continue
-		}
-		if blueprint.CreatedAt == nil || !blueprint.CreatedAt.Before(cutoff) {
-			skipped++
-			continue
-		}
-		leftovers = append(leftovers, blueprint)
+func joinProblems(problems []string) error {
+	if len(problems) == 0 {
+		return nil
 	}
-	slices.SortFunc(leftovers, func(a, b blueprint) int { return a.CreatedAt.Compare(*b.CreatedAt) })
-	return leftovers, skipped
+	return errors.New(strings.Join(problems, "; "))
 }
 
 func describeRoleCount(ctx context.Context, port *portAPI) string {
@@ -194,7 +165,7 @@ func describeRoleCount(ctx context.Context, port *portAPI) string {
 	return strconv.Itoa(count)
 }
 
-func printSelection(out io.Writer, leftovers []blueprint, skipped int) {
-	_, _ = fmt.Fprintf(out, "Leftovers found: %d\n", len(leftovers))
+func printSelection(out io.Writer, found, skipped int) {
+	_, _ = fmt.Fprintf(out, "Leftovers found: %d\n", found)
 	_, _ = fmt.Fprintf(out, "Skipped: %d (too new or without a creation date)\n", skipped)
 }

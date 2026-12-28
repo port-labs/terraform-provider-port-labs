@@ -80,7 +80,7 @@ make acctest
 TEST_FILTER=.*MyCustomResource.* make acctest
 ```
 
-A nightly workflow deletes blueprints older than 3 hours from the organization that CI runs these tests in. It matches only unmodified `utils.GenID()` values, so use one as the identifier of every blueprint a test creates.
+A nightly workflow deletes test resources older than 3 hours (blueprints, actions, workflows, pages, teams and more) from the organization that CI runs these tests in. It matches only unmodified `utils.GenID()` values, so use one as the identifier of every resource a test creates.
 
 ## Running your code as the actual terraform provider
 

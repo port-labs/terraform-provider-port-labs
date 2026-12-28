@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -37,9 +38,11 @@ type fakePort struct {
 
 	mu         sync.Mutex
 	blueprints map[string]string
-	requests   []string
-	token      string
-	logins     int
+	// others holds the resources that are not blueprints, by the path that lists them.
+	others   map[string]map[string]string
+	requests []string
+	token    string
+	logins   int
 }
 
 func newFakePort(t *testing.T) *fakePort {
@@ -49,6 +52,7 @@ func newFakePort(t *testing.T) *fakePort {
 		organization: `{"id": "org_zsAzyqkKfH8WWNjt", "name": "acceptance tests"}`,
 		handlers:     map[string]http.HandlerFunc{},
 		blueprints:   map[string]string{},
+		others:       map[string]map[string]string{},
 	}
 	port.server = httptest.NewServer(port)
 	t.Cleanup(port.server.Close)
@@ -75,6 +79,10 @@ func (p *fakePort) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p.serveOther(w, r) {
+		return
+	}
+
 	identifier := strings.TrimPrefix(r.URL.Path, "/v1/blueprints/")
 	switch {
 	case request == organizationRequest:
@@ -93,6 +101,74 @@ func (p *fakePort) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		p.t.Errorf("unexpected request %s", request)
 	}
+}
+
+// otherType is a resource type other than blueprints, as Port's API serves it.
+type otherType struct {
+	name            string
+	listPath        string
+	listBody        string
+	identifierField string
+	deletePath      string
+}
+
+var otherTypes = []otherType{
+	{"action", "/v1/actions", `"actions": [%s]`, "identifier", "/v1/actions/"},
+	{"workflow", "/v1/blueprints/_workflow/entities", `"entities": [%s]`, "identifier", "/v1/workflows/"},
+	{"scorecard group", "/v1/blueprints/_scorecard_group/entities", `"entities": [%s]`, "identifier", "/v1/scorecard-groups/"},
+	{"webhook", "/v1/webhooks", `"integrations": [%s]`, "identifier", "/v1/webhooks/"},
+	{"integration", "/v1/integration", `"integrations": [%s]`, "installationId", "/v1/integration/"},
+	{"page", "/v1/pages", `"pages": [%s]`, "identifier", "/v1/pages/"},
+	{"folder", "/v1/sidebars/catalog", `"sidebar": {"items": [%s]}`, "identifier", "/v1/sidebars/catalog/folders/"},
+	{"team", "/v1/teams", `"teams": [%s]`, "name", "/v1/teams/"},
+	{"secret", "/v1/organization/secrets", `"secrets": [%s]`, "secretName", "/v1/organization/secrets/"},
+}
+
+func otherTypeNamed(name string) otherType {
+	return otherTypes[slices.IndexFunc(otherTypes, func(other otherType) bool { return other.name == name })]
+}
+
+func (p *fakePort) serveOther(w http.ResponseWriter, r *http.Request) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, other := range otherTypes {
+		if r.Method == http.MethodGet && r.URL.Path == other.listPath {
+			items := slices.Collect(maps.Values(p.others[other.listPath]))
+			respond(w, http.StatusOK, `{"ok": true, `+fmt.Sprintf(other.listBody, strings.Join(items, ","))+`}`)
+			return true
+		}
+		if identifier, ok := strings.CutPrefix(r.URL.Path, other.deletePath); ok && r.Method == http.MethodDelete {
+			if _, ok := p.others[other.listPath][identifier]; !ok {
+				respond(w, http.StatusNotFound, `{"ok": false, "error": "not_found"}`)
+				return true
+			}
+			delete(p.others[other.listPath], identifier)
+			respond(w, http.StatusOK, `{"ok": true}`)
+			return true
+		}
+	}
+	return false
+}
+
+// addOther adds a resource that is not a blueprint. Extra holds more JSON fields for it.
+func (p *fakePort) addOther(other otherType, identifier string, age time.Duration, extra string) string {
+	if p.others[other.listPath] == nil {
+		p.others[other.listPath] = map[string]string{}
+	}
+	createdAt := time.Now().Add(-age).UTC().Format(time.RFC3339Nano)
+	p.others[other.listPath][identifier] = fmt.Sprintf(`{%q: %q, "createdAt": %q%s}`, other.identifierField, identifier, createdAt, extra)
+	return identifier
+}
+
+func (p *fakePort) addFolder(identifier string, age time.Duration, parent string) string {
+	return p.addOther(otherTypeNamed("folder"), identifier, age, `, "sidebarType": "folder", "parent": "`+parent+`"`)
+}
+
+func (p *fakePort) hasOther(other otherType, identifier string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.others[other.listPath][identifier]
+	return ok
 }
 
 func (p *fakePort) login(w http.ResponseWriter, r *http.Request) {
@@ -177,7 +253,7 @@ func TestDeletesOldLeftoversOldestFirst(t *testing.T) {
 
 	require.Equal(t, 0, code, out)
 	assert.Equal(t, []string{"DELETE /v1/blueprints/" + older, "DELETE /v1/blueprints/" + newer}, port.received("DELETE"))
-	assert.Contains(t, out, "Deleted "+older+"\n")
+	assert.Contains(t, out, "Deleted blueprint "+older+"\n")
 	assert.Contains(t, out, "Blueprints: 2 before, 0 after\n")
 	assert.Contains(t, out, "Leftovers found: 2\n")
 	assert.Contains(t, out, "Deleted: 2\n")
@@ -193,7 +269,7 @@ func TestListOnlyDeletesNothing(t *testing.T) {
 
 	require.Equal(t, 0, code, out)
 	assert.Empty(t, port.received("DELETE"))
-	assert.Regexp(t, "(?m)^"+leftover+" created \\d{4}-\\d\\d-\\d\\dT", out)
+	assert.Regexp(t, "(?m)^blueprint "+leftover+" created \\d{4}-\\d\\d-\\d\\dT", out)
 	assert.Contains(t, out, "Leftovers found: 1\n")
 }
 
@@ -303,7 +379,7 @@ func TestOneFailureDoesNotStopTheRun(t *testing.T) {
 
 	require.Equal(t, 0, code, out)
 	assert.False(t, port.has(other))
-	assert.Contains(t, out, "Failed "+forbidden+": HTTP 403 missing_permissions Missing scope ::error::injected\n")
+	assert.Contains(t, out, "Failed blueprint "+forbidden+": HTTP 403 missing_permissions Missing scope ::error::injected\n")
 	assert.Contains(t, out, "Deleted: 1\n")
 	assert.Contains(t, out, "Failed: 1\n")
 	assert.Contains(t, out, "Remaining: 1\n")
@@ -322,7 +398,7 @@ func TestBlueprintThatIsAlreadyGoneCountsAsDeleted(t *testing.T) {
 	code, out := port.cleanup()
 
 	require.Equal(t, 0, code, out)
-	assert.Contains(t, out, "Deleted "+leftover+"\n")
+	assert.Contains(t, out, "Deleted blueprint "+leftover+"\n")
 	assert.Contains(t, out, "Deleted: 1\n")
 	assert.Contains(t, out, "Failed: 0\n")
 }
@@ -347,8 +423,8 @@ func TestSecondListDecidesTheResultOfAGatewayTimeout(t *testing.T) {
 
 	require.Equal(t, 0, code, out)
 	assert.False(t, port.has(last))
-	assert.Contains(t, out, "Failed "+stuck+": HTTP 504\n")
-	assert.Contains(t, out, gone+" is gone, although its deletion reported a failure\n")
+	assert.Contains(t, out, "Failed blueprint "+stuck+": HTTP 504\n")
+	assert.Contains(t, out, "blueprint "+gone+" is gone, although its deletion reported a failure\n")
 	assert.Contains(t, out, "Deleted: 2\n")
 	assert.Contains(t, out, "Failed: 1\n")
 }
@@ -356,11 +432,13 @@ func TestSecondListDecidesTheResultOfAGatewayTimeout(t *testing.T) {
 func TestLogsInAgainWhenTheTokenExpires(t *testing.T) {
 	port := newFakePort(t)
 	leftover := port.add(utils.GenID(), 48*time.Hour)
-	port.handlers[rolesRequest] = func(w http.ResponseWriter, _ *http.Request) {
-		respond(w, http.StatusOK, `{"ok": true, "roles": []}`)
-		port.mu.Lock()
-		defer port.mu.Unlock()
-		port.token = "expired"
+	port.handlers["DELETE /v1/blueprints/"+leftover] = func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer test-token-1" {
+			respond(w, http.StatusUnauthorized, `{"ok": false, "error": "unauthorized"}`)
+			return
+		}
+		port.remove(leftover)
+		respond(w, http.StatusOK, `{"ok": true}`)
 	}
 
 	code, out := port.cleanup()
@@ -381,7 +459,7 @@ func TestLogsInAgainOnlyOncePerRequest(t *testing.T) {
 	code, out := port.cleanup()
 
 	require.Equal(t, 0, code, out)
-	assert.Contains(t, out, "Failed "+leftover+": HTTP 401 unauthorized\n")
+	assert.Contains(t, out, "Failed blueprint "+leftover+": HTTP 401 unauthorized\n")
 	assert.Len(t, port.received(loginRequest), 2)
 	assert.Len(t, port.received("DELETE"), 2)
 }
@@ -427,7 +505,7 @@ func TestDeletesLeftoversThatHaveEntities(t *testing.T) {
 		"DELETE /v1/blueprints/" + leftover,
 		"DELETE /v1/blueprints/" + leftover + "/all-entities?delete_blueprint=true",
 	}, port.received("DELETE"))
-	assert.Contains(t, out, "Deleted "+leftover+"\n")
+	assert.Contains(t, out, "Deleted blueprint "+leftover+"\n")
 	assert.Contains(t, out, "Deleted: 1\n")
 	assert.Contains(t, out, "Remaining: 0\n")
 }
@@ -448,7 +526,7 @@ func TestUnfinishedEntityDeletionDoesNotStopTheRun(t *testing.T) {
 
 			require.Equal(t, 0, code, out)
 			assert.False(t, port.has(next))
-			assert.Regexp(t, "(?m)^Failed "+leftover+": .*"+expected, out)
+			assert.Regexp(t, "(?m)^Failed blueprint "+leftover+": .*"+expected, out)
 			assert.Contains(t, out, "Deleted: 1\n")
 			assert.Contains(t, out, "Failed: 1\n")
 		})
@@ -465,7 +543,7 @@ func TestReportsARefusedEntityDeletion(t *testing.T) {
 	code, out := port.cleanup()
 
 	require.Equal(t, 0, code, out)
-	assert.Contains(t, out, "Failed "+leftover+": HTTP 403 cannot_delete_blueprint_entities Required relation\n")
+	assert.Contains(t, out, "Failed blueprint "+leftover+": HTTP 403 cannot_delete_blueprint_entities Required relation\n")
 }
 
 func TestFailsWhenTooManyLeftoversRemain(t *testing.T) {
@@ -500,6 +578,7 @@ func TestStopsDeletingWhenTheTimeBudgetEnds(t *testing.T) {
 	port := newFakePort(t)
 	slow := port.add(utils.GenID(), 48*time.Hour)
 	port.add(utils.GenID(), 24*time.Hour)
+	port.addOther(otherTypeNamed("team"), utils.GenID(), 48*time.Hour, "")
 	port.handlers["DELETE /v1/blueprints/"+slow] = func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	}
@@ -510,8 +589,9 @@ func TestStopsDeletingWhenTheTimeBudgetEnds(t *testing.T) {
 	assert.Equal(t, []string{"DELETE /v1/blueprints/" + slow}, port.received("DELETE"))
 	assert.Contains(t, out, "Blueprints: 2 before, 2 after\n")
 	assert.Contains(t, out, "Failed: 1\n")
-	assert.Contains(t, out, "Not attempted: 1\n")
-	assert.Contains(t, out, "Remaining: 2\n")
+	assert.Contains(t, out, "Stopped deleting: the time budget of 500ms ended\n")
+	assert.Contains(t, out, "Not attempted: 2\n")
+	assert.Contains(t, out, "Remaining: 3\n")
 }
 
 func TestPrintsTheRoleCount(t *testing.T) {
@@ -575,7 +655,7 @@ func TestBlueprintStillListedAfterItsDeletionCountsAsFailed(t *testing.T) {
 	code, out := port.cleanup()
 
 	require.Equal(t, 0, code, out)
-	assert.Contains(t, out, "Failed "+leftover+": still listed after its deletion\n")
+	assert.Contains(t, out, "Failed blueprint "+leftover+": still listed after its deletion\n")
 	assert.Contains(t, out, "Deleted: 0\n")
 	assert.Contains(t, out, "Failed: 1\n")
 }
@@ -591,4 +671,142 @@ func TestDeletesEntitiesOnlyWhenTheyBlockTheDeletion(t *testing.T) {
 
 	require.Equal(t, 0, code, out)
 	assert.Equal(t, []string{"DELETE /v1/blueprints/" + leftover}, port.received("DELETE"))
+}
+
+func TestDeletesOldLeftoversOfEveryType(t *testing.T) {
+	for _, other := range otherTypes {
+		t.Run(other.name, func(t *testing.T) {
+			port := newFakePort(t)
+			extra := ""
+			if other.name == "folder" {
+				extra = `, "sidebarType": "folder"`
+			}
+			leftover := port.addOther(other, utils.GenID(), 48*time.Hour, extra)
+			recent := port.addOther(other, utils.GenID(), 2*time.Hour, extra)
+			handmade := port.addOther(other, "service", 1000*time.Hour, extra)
+
+			code, out := port.cleanup()
+
+			require.Equal(t, 0, code, out)
+			assert.Equal(t, []string{"DELETE " + other.deletePath + leftover}, port.received("DELETE"))
+			assert.True(t, port.hasOther(other, recent))
+			assert.True(t, port.hasOther(other, handmade))
+			assert.Contains(t, out, "Deleted "+other.name+" "+leftover+"\n")
+			assert.Contains(t, out, "s: 3 before, 2 after\n")
+			assert.Contains(t, out, "Leftovers found: 1\n")
+			assert.Contains(t, out, "Skipped: 1 ")
+			assert.Contains(t, out, "Deleted: 1\n")
+		})
+	}
+}
+
+func TestListOnlyListsEveryType(t *testing.T) {
+	port := newFakePort(t)
+	for _, other := range otherTypes {
+		port.addOther(other, utils.GenID(), 48*time.Hour, `, "sidebarType": "folder"`)
+	}
+
+	code, out := port.cleanup("-list-only")
+
+	require.Equal(t, 0, code, out)
+	assert.Empty(t, port.received("DELETE"))
+	for _, other := range otherTypes {
+		assert.Regexp(t, "(?m)^"+other.name+" t--[0-9a-f-]+ created ", out)
+	}
+	assert.Contains(t, out, "Leftovers found: 9\n")
+}
+
+func TestDeletesBlueprintsFirst(t *testing.T) {
+	port := newFakePort(t)
+	action := port.addOther(otherTypeNamed("action"), utils.GenID(), 72*time.Hour, "")
+	blueprint := port.add(utils.GenID(), 48*time.Hour)
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, []string{"DELETE /v1/blueprints/" + blueprint, "DELETE /v1/actions/" + action}, port.received("DELETE"))
+}
+
+func TestDeletesNestedFoldersFromTheInside(t *testing.T) {
+	port := newFakePort(t)
+	outer := port.addFolder(utils.GenID(), 48*time.Hour, "")
+	inner := port.addFolder(utils.GenID(), 47*time.Hour, outer)
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, []string{
+		"DELETE /v1/sidebars/catalog/folders/" + inner,
+		"DELETE /v1/sidebars/catalog/folders/" + outer,
+	}, port.received("DELETE"))
+}
+
+// Port deletes everything inside a folder with it, so a folder that is not empty must stay.
+func TestNeverDeletesAFolderThatIsNotEmpty(t *testing.T) {
+	port := newFakePort(t)
+	folder := port.addFolder(utils.GenID(), 48*time.Hour, "")
+	port.addOther(otherTypeNamed("folder"), "team_dashboard", 24*time.Hour, `, "sidebarType": "page", "parent": "`+folder+`"`)
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Empty(t, port.received("DELETE"))
+	assert.Contains(t, out, "Failed folder "+folder+": it still contains team_dashboard\n")
+	assert.Contains(t, out, "Remaining: 1\n")
+}
+
+func TestPagesInTheSidebarAreNotDeletedAsFolders(t *testing.T) {
+	port := newFakePort(t)
+	port.addOther(otherTypeNamed("folder"), utils.GenID(), 48*time.Hour, `, "sidebarType": "page"`)
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Empty(t, port.received("DELETE"))
+}
+
+func TestOneTypeThatCannotBeListedFailsTheJobButNotTheOthers(t *testing.T) {
+	port := newFakePort(t)
+	port.handlers["GET /v1/actions"] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusInternalServerError, `{"ok": false, "error": "internal_error"}`)
+	}
+	blueprint := port.add(utils.GenID(), 48*time.Hour)
+	secrets := otherTypeNamed("secret")
+	secret := port.addOther(secrets, utils.GenID(), 48*time.Hour, "")
+
+	code, out := port.cleanup()
+
+	assert.Equal(t, 1, code)
+	assert.False(t, port.has(blueprint))
+	assert.False(t, port.hasOther(secrets, secret))
+	assert.Contains(t, out, "Deleted: 2\n")
+	assert.Contains(t, out, "::error::could not list the actions: HTTP 500 internal_error\n")
+}
+
+func TestMissingSystemBlueprintMeansNoLeftovers(t *testing.T) {
+	port := newFakePort(t)
+	port.handlers["GET /v1/blueprints/_scorecard_group/entities?exclude_calculated_properties=true"] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusNotFound, `{"ok": false, "error": "not_found"}`)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, "Scorecard groups: 0 before, 0 after\n")
+}
+
+func TestThresholdCountsEveryType(t *testing.T) {
+	port := newFakePort(t)
+	for _, name := range []string{"action", "team"} {
+		other := otherTypeNamed(name)
+		leftover := port.addOther(other, utils.GenID(), 48*time.Hour, "")
+		port.handlers["DELETE "+other.deletePath+leftover] = func(w http.ResponseWriter, _ *http.Request) {
+			respond(w, http.StatusInternalServerError, `{"ok": false, "error": "internal_error"}`)
+		}
+	}
+
+	code, out := port.cleanup("-max-remaining=1")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "::error::2 leftovers remain, more than the limit of 1\n")
 }

@@ -23,11 +23,6 @@ type portAPI struct {
 	clientSecret string
 }
 
-type blueprint struct {
-	Identifier string     `json:"identifier"`
-	CreatedAt  *time.Time `json:"createdAt"`
-}
-
 type apiError struct {
 	status  int
 	name    string
@@ -99,17 +94,6 @@ func (p *portAPI) organizationID(ctx context.Context) (string, error) {
 	return body.Organization.ID, err
 }
 
-func (p *portAPI) blueprints(ctx context.Context) ([]blueprint, error) {
-	var body struct{ Blueprints []blueprint }
-	if err := p.call(ctx, http.MethodGet, "/v1/blueprints", &body); err != nil {
-		return nil, err
-	}
-	if body.Blueprints == nil {
-		return nil, errors.New("the response has no blueprints")
-	}
-	return body.Blueprints, nil
-}
-
 func (p *portAPI) roleCount(ctx context.Context) (int, error) {
 	var body struct{ Roles []struct{} }
 	if err := p.call(ctx, http.MethodGet, "/v1/roles", &body); err != nil {
@@ -121,8 +105,9 @@ func (p *portAPI) roleCount(ctx context.Context) (int, error) {
 	return len(body.Roles), nil
 }
 
-func (p *portAPI) deleteBlueprint(ctx context.Context, identifier string) error {
-	err := p.call(ctx, http.MethodDelete, "/v1/blueprints/"+identifier, nil)
+// delete treats a resource that is already gone as deleted.
+func (p *portAPI) delete(ctx context.Context, path string) error {
+	err := p.call(ctx, http.MethodDelete, path, nil)
 	if hasStatus(err, http.StatusNotFound) {
 		return nil
 	}

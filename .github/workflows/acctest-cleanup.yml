@@ -1,5 +1,7 @@
 name: Clean Up Acceptance Test Org
 on:
+  push:
+    branches: ["task_tqr1pu/add_a_nightly_github_workflow_that_cleans_up_leftover_blueprints_in_the_terraform_acceptance_test_org"] # temporary, for testing
   schedule:
     # Acceptance tests rarely run between 01:00 and 06:00 UTC, and share a queue with this job.
     - cron: "17 2 * * *"
@@ -21,7 +23,7 @@ jobs:
     timeout-minutes: 110
     # Shares the lock of the acceptance tests; list-only runs change nothing, so they never wait.
     concurrency:
-      group: ${{ inputs.list_only && format('acctest-cleanup-list-{0}', github.run_id) || 'acctest' }}
+      group: ${{ (github.event_name == 'push' || inputs.list_only) && format('acctest-cleanup-list-{0}', github.run_id) || 'acctest' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -34,5 +36,5 @@ jobs:
           PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
           PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
           PORT_BASE_URL: ${{ secrets.PORT_BASE_URL }}
-          LIST_ONLY: ${{ inputs.list_only || false }}
+          LIST_ONLY: ${{ github.event_name == 'push' || inputs.list_only || false }}
         run: go run ./tools/acctestcleanup -list-only="$LIST_ONLY"

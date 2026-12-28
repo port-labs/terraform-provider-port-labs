@@ -1,0 +1,290 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/port-labs/terraform-provider-port-labs/v2/internal/utils"
+)
+
+const (
+	testClientID     = "test-client-id"
+	testClientSecret = "test-client-secret"
+
+	loginRequest        = "POST /v1/auth/access_token"
+	organizationRequest = "GET /v1/organization"
+	listRequest         = "GET /v1/blueprints"
+	rolesRequest        = "GET /v1/roles"
+)
+
+type fakePort struct {
+	t            *testing.T
+	server       *httptest.Server
+	organization string
+	// handlers replace the default behavior of one request, keyed by "METHOD /path".
+	handlers map[string]http.HandlerFunc
+
+	mu         sync.Mutex
+	blueprints map[string]string
+	requests   []string
+	token      string
+	logins     int
+}
+
+func newFakePort(t *testing.T) *fakePort {
+	t.Setenv("PORT_RATE_LIMIT_DISABLED", "1")
+	port := &fakePort{
+		t:            t,
+		organization: `{"id": "org_zsAzyqkKfH8WWNjt", "name": "acceptance tests"}`,
+		handlers:     map[string]http.HandlerFunc{},
+		blueprints:   map[string]string{},
+	}
+	port.server = httptest.NewServer(port)
+	t.Cleanup(port.server.Close)
+	return port
+}
+
+func (p *fakePort) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	request := r.Method + " " + r.URL.RequestURI()
+	p.mu.Lock()
+	p.requests = append(p.requests, request)
+	authorized := p.token != "" && r.Header.Get("Authorization") == "Bearer "+p.token
+	p.mu.Unlock()
+
+	if handler, ok := p.handlers[request]; ok {
+		handler(w, r)
+		return
+	}
+	if request == loginRequest {
+		p.login(w, r)
+		return
+	}
+	if !authorized {
+		respond(w, http.StatusUnauthorized, `{"ok": false, "error": "unauthorized", "message": "Token expired"}`)
+		return
+	}
+
+	identifier := strings.TrimPrefix(r.URL.Path, "/v1/blueprints/")
+	switch {
+	case request == organizationRequest:
+		respond(w, http.StatusOK, `{"ok": true, "organization": `+p.organization+`}`)
+	case request == listRequest:
+		respond(w, http.StatusOK, `{"ok": true, "blueprints": [`+strings.Join(p.list(), ",")+`]}`)
+	case request == rolesRequest:
+		respond(w, http.StatusOK, `{"ok": true, "roles": [`+strings.Join(slices.Repeat([]string{`{"name": "role"}`}, len(p.list())+1), ",")+`]}`)
+	case !p.has(identifier):
+		respond(w, http.StatusNotFound, `{"ok": false, "error": "not_found", "message": "Blueprint was not found"}`)
+	case r.Method == http.MethodGet:
+		respond(w, http.StatusOK, `{"ok": true}`)
+	case r.Method == http.MethodDelete && r.URL.RawQuery == "":
+		p.remove(identifier)
+		respond(w, http.StatusOK, `{"ok": true}`)
+	default:
+		p.t.Errorf("unexpected request %s", request)
+	}
+}
+
+func (p *fakePort) login(w http.ResponseWriter, r *http.Request) {
+	var body struct{ ClientID, ClientSecret string }
+	assert.NoError(p.t, json.NewDecoder(r.Body).Decode(&body))
+	assert.Equal(p.t, testClientID, body.ClientID)
+	assert.Equal(p.t, testClientSecret, body.ClientSecret)
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.logins++
+	p.token = fmt.Sprintf("test-token-%d", p.logins)
+	respond(w, http.StatusOK, `{"ok": true, "accessToken": "`+p.token+`"}`)
+}
+
+func respond(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
+func (p *fakePort) add(identifier string, age time.Duration) string {
+	createdAt := time.Now().Add(-age).UTC().Format(time.RFC3339Nano)
+	p.blueprints[identifier] = fmt.Sprintf(`{"identifier": %q, "createdAt": %q}`, identifier, createdAt)
+	return identifier
+}
+
+func (p *fakePort) list() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	blueprints := []string{}
+	for _, blueprint := range p.blueprints {
+		blueprints = append(blueprints, blueprint)
+	}
+	return blueprints
+}
+
+func (p *fakePort) has(identifier string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.blueprints[identifier]
+	return ok
+}
+
+func (p *fakePort) remove(identifier string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.blueprints, identifier)
+}
+
+func (p *fakePort) received(prefix string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var requests []string
+	for _, request := range p.requests {
+		if strings.HasPrefix(request, prefix) {
+			requests = append(requests, request)
+		}
+	}
+	return requests
+}
+
+func (p *fakePort) cleanup(args ...string) (int, string) {
+	env := map[string]string{
+		"PORT_CLIENT_ID":     testClientID,
+		"PORT_CLIENT_SECRET": testClientSecret,
+		"PORT_BASE_URL":      p.server.URL,
+	}
+	var out strings.Builder
+	code := run(context.Background(), args, func(key string) string { return env[key] }, &out)
+	return code, out.String()
+}
+
+func TestDeletesOldLeftoversOldestFirst(t *testing.T) {
+	port := newFakePort(t)
+	newer := port.add(utils.GenID(), 3*time.Hour+time.Minute)
+	older := port.add(utils.GenID(), 48*time.Hour)
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, []string{"DELETE /v1/blueprints/" + older, "DELETE /v1/blueprints/" + newer}, port.received("DELETE"))
+	assert.Contains(t, out, "Deleted "+older+"\n")
+	assert.Contains(t, out, "Blueprints: 2 before, 0 after\n")
+	assert.Contains(t, out, "Leftovers found: 2\n")
+	assert.Contains(t, out, "Deleted: 2\n")
+	assert.Contains(t, out, "Remaining: 0\n")
+	assert.NotContains(t, out, "::warning::")
+}
+
+func TestListOnlyDeletesNothing(t *testing.T) {
+	port := newFakePort(t)
+	leftover := port.add(utils.GenID(), 48*time.Hour)
+
+	code, out := port.cleanup("-list-only", "-max-remaining=0")
+
+	require.Equal(t, 0, code, out)
+	assert.Empty(t, port.received("DELETE"))
+	assert.Regexp(t, "(?m)^"+leftover+" created \\d{4}-\\d\\d-\\d\\dT", out)
+	assert.Contains(t, out, "Leftovers found: 1\n")
+}
+
+func TestStopsBeforeListingInAnyOtherOrganization(t *testing.T) {
+	for name, organization := range map[string]string{
+		"another ID": `{"id": "org_someoneElse", "name": "` + utils.GenID() + `"}`,
+		"no ID":      `{"name": "` + utils.GenID() + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			port := newFakePort(t)
+			port.organization = organization
+			port.add(utils.GenID(), 48*time.Hour)
+
+			code, out := port.cleanup()
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, out, "org_zsAzyqkKfH8WWNjt")
+			assert.Equal(t, []string{loginRequest, organizationRequest}, port.received(""))
+		})
+	}
+}
+
+func TestNeverDeletesOtherIdentifiers(t *testing.T) {
+	port := newFakePort(t)
+	for _, identifier := range []string{
+		"_user", "_team", "service", "linearIssue", "test-t--1234-56s",
+		"t--C3E7-F70327835738", "x-t--c3e7-f70327835738", "t--c3e7-f70327835738s", "t--c3e7-f70327835738\n",
+	} {
+		port.add(identifier, 1000*time.Hour)
+	}
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Empty(t, port.received("DELETE"))
+	assert.Contains(t, out, "Blueprints: 9 before, 9 after\n")
+	assert.Contains(t, out, "Leftovers found: 0\n")
+	assert.Contains(t, out, "Skipped: 0 ")
+}
+
+func TestSkipsRecentAndUndatedBlueprints(t *testing.T) {
+	port := newFakePort(t)
+	port.add(utils.GenID(), 2*time.Hour)
+	port.add(utils.GenID(), 3*time.Hour-time.Minute)
+	undated := utils.GenID()
+	port.blueprints[undated] = `{"identifier": "` + undated + `"}`
+
+	code, out := port.cleanup()
+
+	require.Equal(t, 0, code, out)
+	assert.Empty(t, port.received("DELETE"))
+	assert.Contains(t, out, "Leftovers found: 0\n")
+	assert.Contains(t, out, "Skipped: 3 ")
+}
+
+func TestFailedLoginPrintsNoSecrets(t *testing.T) {
+	port := newFakePort(t)
+	port.handlers[loginRequest] = func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusUnauthorized, `{"ok": false, "message": "login response body"}`)
+	}
+
+	code, out := port.cleanup()
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "could not log in to Port")
+	assert.NotContains(t, out, testClientSecret)
+	assert.NotContains(t, out, "login response body")
+}
+
+func TestMissingCredentialsStopTheRun(t *testing.T) {
+	for _, missing := range []string{"PORT_CLIENT_ID", "PORT_CLIENT_SECRET"} {
+		t.Run(missing, func(t *testing.T) {
+			var out strings.Builder
+			code := run(context.Background(), nil, func(key string) string {
+				if key == missing {
+					return ""
+				}
+				return testClientSecret
+			}, &out)
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, out.String(), "PORT_CLIENT_ID and PORT_CLIENT_SECRET")
+			assert.NotContains(t, out.String(), testClientSecret)
+		})
+	}
+}
+
+func TestRejectsArgumentsThatAreNotFlags(t *testing.T) {
+	port := newFakePort(t)
+	port.add(utils.GenID(), 48*time.Hour)
+
+	code, _ := port.cleanup("nightly", "-list-only")
+
+	assert.NotEqual(t, 0, code)
+	assert.Empty(t, port.received(""))
+}

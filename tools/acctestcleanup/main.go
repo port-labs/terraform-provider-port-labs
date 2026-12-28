@@ -1,0 +1,145 @@
+// Command acctestcleanup deletes leftover blueprints from the acceptance test organization.
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/port-labs/terraform-provider-port-labs/v2/internal/consts"
+)
+
+// Safety limits. They are constants so that no flag can loosen them.
+const (
+	acceptanceTestOrgID = "org_zsAzyqkKfH8WWNjt"
+	minLeftoverAge      = 3 * time.Hour
+)
+
+// leftoverIdentifier matches exactly what utils.GenID returns.
+var leftoverIdentifier = regexp.MustCompile(`^t--[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+type options struct {
+	listOnly     bool
+	maxRemaining int
+}
+
+func main() {
+	os.Exit(run(context.Background(), os.Args[1:], os.Getenv, os.Stdout))
+}
+
+func run(ctx context.Context, args []string, getenv func(string) string, out io.Writer) int {
+	var opts options
+	flags := flag.NewFlagSet("acctestcleanup", flag.ContinueOnError)
+	flags.SetOutput(out)
+	flags.BoolVar(&opts.listOnly, "list-only", false, "list the leftovers without deleting them")
+	flags.IntVar(&opts.maxRemaining, "max-remaining", 20, "fail when more leftovers than this remain")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+
+	if flags.NArg() > 0 {
+		_, _ = fmt.Fprintf(out, "unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
+
+	if err := cleanup(ctx, opts, getenv, out); err != nil {
+		_, _ = fmt.Fprintf(out, "::error::%s\n", oneLine(err.Error()))
+		return 1
+	}
+	return 0
+}
+
+func cleanup(ctx context.Context, opts options, getenv func(string) string, out io.Writer) error {
+	start := time.Now()
+	clientID, clientSecret := getenv("PORT_CLIENT_ID"), getenv("PORT_CLIENT_SECRET")
+	if clientID == "" || clientSecret == "" {
+		return errors.New("PORT_CLIENT_ID and PORT_CLIENT_SECRET must be set")
+	}
+	port, err := newPortAPI(cmp.Or(getenv("PORT_BASE_URL"), consts.DefaultBaseUrl), clientID, clientSecret)
+	if err != nil {
+		return err
+	}
+	if err := port.login(ctx); err != nil {
+		return err
+	}
+	orgID, err := port.organizationID(ctx)
+	if err != nil {
+		return fmt.Errorf("could not read the organization: %w", err)
+	}
+	if orgID != acceptanceTestOrgID {
+		return fmt.Errorf("the credentials do not belong to the acceptance test organization %s", acceptanceTestOrgID)
+	}
+
+	before, err := port.blueprints(ctx)
+	if err != nil {
+		return fmt.Errorf("could not list the blueprints: %w", err)
+	}
+	leftovers, skipped := selectLeftovers(before, start.Add(-minLeftoverAge))
+
+	if opts.listOnly {
+		for _, leftover := range leftovers {
+			_, _ = fmt.Fprintf(out, "%s created %s\n", leftover.Identifier, leftover.CreatedAt.Format(time.RFC3339))
+		}
+		_, _ = fmt.Fprintf(out, "Blueprints: %d\n", len(before))
+		printSelection(out, leftovers, skipped)
+		return nil
+	}
+
+	for _, leftover := range leftovers {
+		if err := port.deleteBlueprint(ctx, leftover.Identifier); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(out, "Deleted %s\n", leftover.Identifier)
+	}
+
+	after, err := port.blueprints(ctx)
+	if err != nil {
+		return fmt.Errorf("could not list the blueprints after the cleanup: %w", err)
+	}
+	stillThere := map[string]bool{}
+	for _, blueprint := range after {
+		stillThere[blueprint.Identifier] = true
+	}
+	remaining := 0
+	for _, leftover := range leftovers {
+		if stillThere[leftover.Identifier] {
+			remaining++
+		}
+	}
+	_, _ = fmt.Fprintf(out, "Blueprints: %d before, %d after\n", len(before), len(after))
+	printSelection(out, leftovers, skipped)
+	_, _ = fmt.Fprintf(out, "Deleted: %d\n", len(leftovers)-remaining)
+	_, _ = fmt.Fprintf(out, "Remaining: %d\n", remaining)
+	return nil
+}
+
+// selectLeftovers returns the test blueprints created before the cutoff, oldest first,
+// and the number of test blueprints that are newer or have no creation date.
+func selectLeftovers(blueprints []blueprint, cutoff time.Time) ([]blueprint, int) {
+	var leftovers []blueprint
+	skipped := 0
+	for _, blueprint := range blueprints {
+		if !leftoverIdentifier.MatchString(blueprint.Identifier) {
+			continue
+		}
+		if blueprint.CreatedAt == nil || !blueprint.CreatedAt.Before(cutoff) {
+			skipped++
+			continue
+		}
+		leftovers = append(leftovers, blueprint)
+	}
+	slices.SortFunc(leftovers, func(a, b blueprint) int { return a.CreatedAt.Compare(*b.CreatedAt) })
+	return leftovers, skipped
+}
+
+func printSelection(out io.Writer, leftovers []blueprint, skipped int) {
+	_, _ = fmt.Fprintf(out, "Leftovers found: %d\n", len(leftovers))
+	_, _ = fmt.Fprintf(out, "Skipped: %d (too new or without a creation date)\n", skipped)
+}

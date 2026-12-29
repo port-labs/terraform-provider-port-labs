@@ -1,6 +1,7 @@
 package system_blueprint
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -63,6 +64,17 @@ func TestValidateAgentSystemBlueprintExtensions_allowsCustomExtensions(t *testin
 	validateAgentSystemBlueprintExtensions(&resp, "_agent", state)
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("unexpected errors: %v", resp.Diagnostics.Errors())
+	}
+}
+
+func TestAgentHarnessProvidersDoc_includesGithubAndLitellm(t *testing.T) {
+	t.Parallel()
+
+	doc := agentHarnessProvidersDoc()
+	for _, provider := range []string{"github", "litellm"} {
+		if !strings.Contains(doc, provider) {
+			t.Fatalf("expected harness providers doc to include %q, got %q", provider, doc)
+		}
 	}
 }
 

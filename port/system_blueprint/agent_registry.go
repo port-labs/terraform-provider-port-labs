@@ -29,6 +29,14 @@ var agentPlatformCalculationPropertyKeys = map[string]struct{}{
 	"normalized_version": {},
 }
 
+// agentRegistryHarnessProviders documents agent provider values Port maps onto
+// registry-backed `harness` for `_agent` entities (factory-consts AGENT_PROVIDERS).
+// Port PR #27195 adds GitHub CI and LiteLLM agents to system mappings.
+var agentRegistryHarnessProviders = []string{
+	"github",
+	"litellm",
+}
+
 func collectPropertyKeys(props *blueprint.PropertiesModel) []string {
 	if props == nil {
 		return nil
@@ -63,8 +71,8 @@ func validateAgentSystemBlueprintExtensions(resp *resource.ValidateConfigRespons
 				path.Root("properties"),
 				"Protected _agent registry property",
 				fmt.Sprintf("Property %q is a Software Factory agent registry field on blueprint %q and cannot be defined in Terraform. "+
-					"Port maps harness, runtime, triggers, lifecycle_stage, and provider_version from the agent registry. "+
-					"Use additional property keys to extend the blueprint.", key, agentSystemBlueprintIdentifier),
+					"Port maps harness (agent provider values such as %s), runtime, triggers, lifecycle_stage, and provider_version from the agent registry. "+
+					"Use additional property keys to extend the blueprint.", key, agentSystemBlueprintIdentifier, agentHarnessProvidersDoc()),
 			)
 		}
 	}
@@ -94,4 +102,19 @@ func sortedKeys(m map[string]struct{}) []string {
 
 func agentRegistryPropertyKeysDoc() string {
 	return strings.Join(sortedKeys(agentRegistryPropertyKeys), ", ")
+}
+
+func agentHarnessProvidersDoc() string {
+	providers := make([]string, len(agentRegistryHarnessProviders))
+	copy(providers, agentRegistryHarnessProviders)
+	sort.Strings(providers)
+	return strings.Join(providers, ", ")
+}
+
+func agentSystemBlueprintSchemaDoc() string {
+	return "Software Factory blueprint `" + agentSystemBlueprintIdentifier + "` includes platform-managed agent registry fields (" +
+		agentRegistryPropertyKeysDoc() + ") and calculation properties `normalized_status` and `normalized_version`. " +
+		"Do not redefine those keys in `properties` or `calculation_properties`; read them on `_agent` entities after Port maps registry data. " +
+		"Port system mappings include agent providers " + agentHarnessProvidersDoc() + " on registry-backed `harness`. " +
+		"For `github` agents registered from GitHub CI workflows, Port sets `runtime` to `GitHub Actions` when the workflow path is under `.github/workflows/`."
 }

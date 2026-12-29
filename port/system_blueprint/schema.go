@@ -32,9 +32,7 @@ func (r *Resource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *r
 
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Port System Blueprint Resource. This resource is used to extend system blueprints with additional properties and relations.\n\n" +
-			"Software Factory blueprint `" + agentSystemBlueprintIdentifier + "` includes platform-managed agent registry fields (" + agentRegistryPropertyKeysDoc() + ") " +
-			"and calculation properties `normalized_status` and `normalized_version`. Do not redefine those keys in `properties` or `calculation_properties`; " +
-			"read them on entities after Port maps registry data.",
+			agentSystemBlueprintSchemaDoc(),
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,

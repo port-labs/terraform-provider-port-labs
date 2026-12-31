@@ -651,6 +651,8 @@ resource "port_page" "home_page" {
 
 The home page is a special page, which is created by default when you create a new organization.
 
+When the factory onboarding organization feature flag is enabled, the Port Pages API omits `$home` from page lists and returns `404` for `GET /v1/pages/$home` for interactive users who have the `access:factory` scope. The Terraform provider uses API credentials (machine user) and is not subject to that filtering.
+
 - When deleting the home page resource using terraform, the home page will not be deleted from Port as it isn't deletable page, instead, the home page will be removed from the terraform state.
 - Due to only having one home page you'll have to import the state of the home page manually.
 

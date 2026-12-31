@@ -15,6 +15,7 @@ on:
     tags:
       - "v2.*"
       - "v1.*"
+      - "v3.*"
 jobs:
   goreleaser:
     runs-on: ubuntu-latest

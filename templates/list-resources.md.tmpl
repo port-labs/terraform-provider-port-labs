@@ -1,0 +1,52 @@
+{{- /* subcategory: the Registry sidebar group. Keep this block identical in all three templates (docstyle gate checks it). */ -}}
+{{- $sub := "" -}}
+{{- if or (eq .Name "port_aggregation_properties") (eq .Name "port_blueprint") (eq .Name "port_blueprint_extension") (eq .Name "port_blueprint_permissions") (eq .Name "port_blueprint_relation") (eq .Name "port_entity") (eq .Name "port_search") (eq .Name "port_system_blueprint") -}}
+{{- $sub = "Catalog" -}}
+{{- else if or (eq .Name "port_integration") (eq .Name "port_mcp_server") (eq .Name "port_ai_skill") (eq .Name "port_webhook") -}}
+{{- $sub = "Integrations" -}}
+{{- else if or (eq .Name "port_organization") (eq .Name "port_organization_secret") (eq .Name "port_service_account") (eq .Name "port_team") -}}
+{{- $sub = "Organization" -}}
+{{- else if or (eq .Name "port_folder") (eq .Name "port_page") (eq .Name "port_page_permissions") -}}
+{{- $sub = "Pages" -}}
+{{- else if or (eq .Name "port_scorecard") (eq .Name "port_scorecard_group") -}}
+{{- $sub = "Scorecards" -}}
+{{- else if or (eq .Name "port_action") (eq .Name "port_action_permissions") -}}
+{{- $sub = "Self-Service" -}}
+{{- else if or (eq .Name "port_workflow") -}}
+{{- $sub = "Workflows" -}}
+{{- end -}}
+---
+page_title: "Port: {{ .Name }}"
+subcategory: "{{ $sub }}"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# List Resource: {{ .Name }}
+
+{{ .Description | trimspace }}
+
+-> **Note:** List resources require Terraform v1.14.0 or later.
+
+{{- if .HasExamples }}
+
+## Example Usage
+{{- range .ExampleFiles }}
+{{- if eq (len (split . "list-resource-")) 1 }}
+
+### Basic Usage
+
+{{ tffile . }}
+{{- end }}
+{{- end }}
+{{- range .ExampleFiles }}
+{{- if ne (len (split . "list-resource-")) 1 }}
+
+### {{ (index (split (index (split . "list-resource-") 1) ".tfquery.hcl") 0) | title }}
+
+{{ tffile . }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{ .SchemaMarkdown | trimspace }}

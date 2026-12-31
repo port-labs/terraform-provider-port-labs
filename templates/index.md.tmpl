@@ -1,61 +1,54 @@
 ---
-page_title: "{{.ProviderShortName}} Provider"
+page_title: "Port Provider"
 description: |-
-{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+  Manages Port configuration: blueprints, entities, actions, workflows, pages, scorecards and organization settings.
 ---
 
-# {{.ProviderShortName}} Provider
+# Port Provider
 
-{{ .Description | trimspace }}
+!> **Beta software. Use at your own risk.** Version 3.0.0-beta.1 is a beta of the next major version. It contains breaking changes compared with 2.x, may change again before the final release, and is provided for evaluation and feedback without warranty. Do not use it for production state. Pin the exact version (`version = "3.0.0-beta.1"`): Terraform never selects a beta through a range such as `~> 3.0`. Read the [upgrade guide](guides/3.0-upgrade) first.
 
-{{ if .HasExample -}}
+The Port provider manages configuration in [Port](https://www.port.io/) through the [Port API](https://docs.port.io/api-reference/port-api): blueprints, entities, actions, workflows, pages, scorecards, integrations and organization settings.
+
+Configure the provider with a Port client ID and secret, or with a pre-issued token, and you can immediately manage Port resources. Use the navigation on the left to explore the available resources and data sources.
+{{- if .HasExamples }}
+
 ## Example Usage
-
-{{ tffile .ExampleFile }}
+{{ range .ExampleFiles }}
+{{ tffile . }}
+{{ end }}
 {{- end }}
 
-{{ .SchemaMarkdown | trimspace }}
+## Authentication and Configuration
 
-## Limitations
+Configuration for the Port provider can be derived from several sources, which are applied in the following order:
 
-### Mixed static and dynamic values in dataset rules
+1. Parameters in the provider configuration
+2. Environment variables
 
-When defining `dataset` rules in self-service actions that mix static values with `jq_query` values, the Terraform provider may not handle them correctly. 
+~> **Note:** Hard-coded credentials are not recommended in any Terraform configuration and risk secret leakage should the file ever be committed to a public version control system.
 
-To work around this, use `jsonencode()` for the entire dataset object:
+### Provider Configuration
 
-```hcl
-resource "port_action" "myAction" {
-  # ...action properties
-  self_service_trigger = {
-    operation = "CREATE"
-    blueprint_identifier = port_blueprint.myBlueprint.identifier
-    user_properties = {
-      string_props = {
-        myEntityInput = {
-          format    = "entity"
-          blueprint = port_blueprint.myBlueprint.identifier
-          dataset = jsonencode({
-            combinator = "and"
-            rules = [
-              {
-                property = "$identifier"
-                operator = "in"
-                value = {
-                  jqQuery = ".user.relations.teams[].identifier"
-                }
-              },
-              {
-                property = "status"
-                operator = "="
-                value = "active"
-              }
-            ]
-          })
-        }
-      }
-    }
-  }
-  kafka_method = {}
-}
+Credentials can be provided by adding `client_id` and `client_secret` to the `port` provider block, or a `token` for a pre-issued bearer token. `token` conflicts with `client_id` and `client_secret`.
+
+### Environment Variables
+
+Credentials can be provided with the `PORT_CLIENT_ID` and `PORT_CLIENT_SECRET` environment variables, or `PORT_TOKEN`. The API URL can be set with `PORT_BASE_URL`.
+
+```console
+% export PORT_CLIENT_ID="a-client-id"
+% export PORT_CLIENT_SECRET="a-client-secret"
+% terraform plan
 ```
+
+### Regions
+
+Set `base_url` to the API of your Port region.
+
+| Region | `base_url` |
+| --- | --- |
+| EU (default) | `https://api.port.io` |
+| US | `https://api.us.port.io` |
+
+{{ .SchemaMarkdown | trimspace }}

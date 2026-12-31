@@ -1,0 +1,64 @@
+---
+page_title: "Port: port_workflow"
+subcategory: "Workflows"
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Resource: port_workflow
+
+{{ .Description | trimspace }}
+
+~> **Note:** Changing `identifier` replaces the workflow. Every other attribute updates in place. Every update is a `PUT` that creates a workflow version, and the provider skips the `PUT` when nothing you configured changed.
+
+~> **Note:** Terraform owns the whole workflow: its nodes, connections and node fields. Anything you edit in the Port UI is overwritten on the next apply, and node fields this provider does not model (such as `testOutputs`) are removed.
+
+~> **Note:** A workflow needs at least one trigger node: a node with an `event_trigger`, `schedule_trigger`, `self_serve_trigger` or `workflow_trigger` block. Port rejects a workflow without one (HTTP 422), so the provider refuses such a configuration at plan time.
+
+~> **Note:** A workflow that contains a `CURSOR_AGENT`, `DECISION` or `RESOLVED_EVENT_TRIGGER` node cannot be read, imported or managed with this resource. Read, import and the data source fail with an error that names the node.
+
+~> **Note:** Port makes some checks only when you apply: an unknown blueprint, agent or integration installation, and an `execute_workflow` cycle. They fail at apply, with an attribute error where Port names the node or connection.
+
+~> **Note:** Webhook `headers` and `body`, notification `headers` and `body` and `integration_action.execution_properties` are stored in the Terraform state and in Port. Reference a secret with `{{ "{{" }} .secrets.<name> {{ "}}" }}` instead of writing a credential in the configuration.
+
+-> **Note:** Create fails when the workflow already exists. Import the existing workflow instead.
+
+-> **Note:** In the state, nodes and connections keep the order of the configuration. Without a configuration (import, the data source, the list resource) nodes are ordered by `identifier` and connections by source, target and outlet. When your configuration lists them in another order, the first plan after an import shows them reordered; applying it sends no request and creates no workflow version. After an import, a setting equal to Port's default appears once as an update when you configure it.
+
+-> **Note:** Import by identity requires Terraform 1.12 or later. The `port_workflow` list resource requires Terraform 1.14 or later.
+
+## Example Usage
+
+### Basic Usage
+
+{{ tffile "examples/resources/port_workflow/resource.tf" }}
+
+### Branching
+
+{{ tffile "examples/resources/port_workflow/resource-branching.tf" }}
+
+### Approval
+
+{{ tffile "examples/resources/port_workflow/resource-approval.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+In Terraform v1.12.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `identity` attribute. For example:
+
+{{ tffile "examples/resources/port_workflow/import-by-identity.tf" }}
+
+### Identity Schema
+
+#### Required
+
+- `identifier` (String) Identifier of the workflow.
+
+In Terraform v1.5.0 and later, use an [`import` block](https://developer.hashicorp.com/terraform/language/import) to import `port_workflow` by its ID. The ID is the workflow identifier. For example:
+
+{{ tffile "examples/resources/port_workflow/import-by-string-id.tf" }}
+
+Using `terraform import`, import `port_workflow` by its ID. For example:
+
+{{ codefile "console" "examples/resources/port_workflow/import.sh" }}

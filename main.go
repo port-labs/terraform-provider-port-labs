@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 package main
 
 import (
@@ -6,26 +8,24 @@ import (
 	"log"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
-	"github.com/port-labs/terraform-provider-port-labs/v2/provider"
+
+	"github.com/port-experimental/port_labs_tf_provider/internal/provider"
 )
+
+var version = "3.0.0"
 
 func main() {
 	var debug bool
-
 	flag.BoolVar(&debug, "debug", false, "set to true to run the provider with support for debuggers like delve")
 	flag.Parse()
 
-	err := providerserver.Serve(
-		context.Background(),
-		provider.New,
-		providerserver.ServeOpts{
-			Address: "registry.terraform.io/port-labs/port-labs",
-			Debug:   debug,
-		},
-	)
-
-	if err != nil {
-		log.Fatal(err)
+	opts := providerserver.ServeOpts{
+		Address: "registry.terraform.io/port-experimental/port",
+		Debug:   debug,
 	}
 
+	err := providerserver.Serve(context.Background(), provider.New(version), opts)
+	if err != nil {
+		log.Fatal(err.Error())
+	}
 }

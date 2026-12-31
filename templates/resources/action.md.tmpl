@@ -1,0 +1,62 @@
+---
+page_title: "Port: port_action"
+subcategory: "Self-Service"
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Resource: {{ .Name }}
+
+{{ .Description | trimspace }}
+
+~> **Note:** Changing `identifier` replaces the action. All other arguments update in place.
+
+~> **Note:** Terraform sends the complete definition on every update, so removing an optional argument clears it in Port. Changes made to the same action in the Port UI or API are overwritten at the next apply.
+
+~> **Note:** Webhook `headers` and `body`, and every other value of the definition, are stored in plain text in the Terraform state. Do not put secrets in them.
+
+-> **Note:** Create fails when an action with the identifier already exists. Import the existing action instead.
+
+-> **Note:** The permissions of an action belong to the `port_action_permissions` resource. This resource does not manage them.
+
+-> **Note:** JSON values (input definitions, conditions, payloads, and mappings) are checked at plan against the Port API schema. Checks that need Port, such as whether a referenced blueprint or integration installation exists, happen at apply and fail with the Port error.
+
+-> **Note:** Managing actions requires the `create:actions`, `read:actions`, `update:actions`, and `delete:actions` scopes.
+
+-> **Note:** Import by identity requires Terraform 1.12 or later.
+
+## Example Usage
+
+### Basic Usage
+
+{{ tffile "examples/resources/port_action/resource.tf" }}
+
+### Webhook
+
+{{ tffile "examples/resources/port_action/resource-webhook.tf" }}
+
+### Approval
+
+{{ tffile "examples/resources/port_action/resource-approval.tf" }}
+
+### Automation
+
+{{ tffile "examples/resources/port_action/resource-automation.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+In Terraform v1.12.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `identity` attribute. For example:
+
+{{ tffile "examples/resources/port_action/import-by-identity.tf" }}
+
+{{ .IdentitySchemaMarkdown | trimspace }}
+
+In Terraform v1.5.0 and later, use an [`import` block](https://developer.hashicorp.com/terraform/language/import) to import `{{ .Name }}` by its ID. The ID is the action identifier. For example:
+
+{{ tffile "examples/resources/port_action/import-by-string-id.tf" }}
+
+Using `terraform import`, import `{{ .Name }}` by its ID. For example:
+
+{{ codefile "console" "examples/resources/port_action/import.sh" }}

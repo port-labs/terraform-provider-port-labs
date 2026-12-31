@@ -1,0 +1,74 @@
+{{- /* subcategory: the Registry sidebar group. Keep this block identical in all three templates (docstyle gate checks it). */ -}}
+{{- $sub := "" -}}
+{{- if or (eq .Name "port_aggregation_properties") (eq .Name "port_blueprint") (eq .Name "port_blueprint_extension") (eq .Name "port_blueprint_permissions") (eq .Name "port_blueprint_relation") (eq .Name "port_entity") (eq .Name "port_search") (eq .Name "port_system_blueprint") -}}
+{{- $sub = "Catalog" -}}
+{{- else if or (eq .Name "port_integration") (eq .Name "port_mcp_server") (eq .Name "port_ai_skill") (eq .Name "port_webhook") -}}
+{{- $sub = "Integrations" -}}
+{{- else if or (eq .Name "port_organization") (eq .Name "port_organization_secret") (eq .Name "port_service_account") (eq .Name "port_team") -}}
+{{- $sub = "Organization" -}}
+{{- else if or (eq .Name "port_folder") (eq .Name "port_page") (eq .Name "port_page_permissions") -}}
+{{- $sub = "Pages" -}}
+{{- else if or (eq .Name "port_scorecard") (eq .Name "port_scorecard_group") -}}
+{{- $sub = "Scorecards" -}}
+{{- else if or (eq .Name "port_action") (eq .Name "port_action_permissions") -}}
+{{- $sub = "Self-Service" -}}
+{{- else if or (eq .Name "port_workflow") -}}
+{{- $sub = "Workflows" -}}
+{{- end -}}
+---
+page_title: "Port: {{ .Name }}"
+subcategory: "{{ $sub }}"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Resource: {{ .Name }}
+
+{{ .Description | trimspace }}
+
+{{- if .HasExamples }}
+
+## Example Usage
+{{- range .ExampleFiles }}
+{{- if eq (len (split . "resource-")) 1 }}
+
+### Basic Usage
+
+{{ tffile . }}
+{{- end }}
+{{- end }}
+{{- range .ExampleFiles }}
+{{- if ne (len (split . "resource-")) 1 }}
+
+### {{ (index (split (index (split . "resource-") 1) ".tf") 0) | title }}
+
+{{ tffile . }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{ .SchemaMarkdown | trimspace }}
+{{- if or .HasImportIdentityConfig .HasImportIDConfig .HasImport }}
+
+## Import
+{{- end }}
+{{- if .HasImportIdentityConfig }}
+
+In Terraform v1.12.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `identity` attribute. For example:
+
+{{ tffile .ImportIdentityConfigFile }}
+
+{{ .IdentitySchemaMarkdown | trimspace }}
+{{- end }}
+{{- if .HasImportIDConfig }}
+
+In Terraform v1.5.0 and later, use an [`import` block](https://developer.hashicorp.com/terraform/language/import) to import `{{ .Name }}` by its ID. For example:
+
+{{ tffile .ImportIDConfigFile }}
+{{- end }}
+{{- if .HasImport }}
+
+Using `terraform import`, import `{{ .Name }}` by its ID. For example:
+
+{{ codefile "console" .ImportFile }}
+{{- end }}

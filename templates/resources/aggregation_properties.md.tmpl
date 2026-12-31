@@ -1,0 +1,68 @@
+---
+page_title: "Port: port_aggregation_properties"
+subcategory: "Catalog"
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Resource: port_aggregation_properties
+
+{{ .Description | trimspace }}
+
+~> **Note:** The resource owns only the keys in `properties`. Create fails when a configured key already exists on the blueprint, whether it was declared inline on `port_blueprint` or `port_system_blueprint`, or written in the Port UI or by another tool. The error names the key and the import command. Set `force = true` to take over an existing key. Never manage the same key here and in `port_blueprint`.
+
+~> **Note:** Use one `port_aggregation_properties` resource per blueprint. Removing a key from `properties`, or destroying the resource, deletes that key from the blueprint, and Port removes the values calculated from it. The blueprint and every key the resource does not own are kept. A blueprint that is already gone counts as success.
+
+~> **Note:** Changing `blueprint` replaces the resource. Removing a field such as `query`, `path_filter`, `icon` or `description` from a key, or switching its `method`, rewrites that key in two writes (remove, then set) so that Port stores exactly the configured fields. Port recomputes the values of the key in between.
+
+~> **Note:** The `target` blueprint must be related to the blueprint that holds the property, and the relations in `path` and the `property` values must exist on the target. Port checks these when the property is written and returns its own message as an error on the attribute.
+
+-> **Note:** Terraform owns only the keys you configure. Every write is a `PATCH` of added, changed or removed keys, so keys other tools write survive updates and destroy. Port never receives a key that is not in your configuration.
+
+-> **Note:** Importing reads every key of the blueprint into state and nothing else. Nothing is owned until the first apply: it records the keys in your configuration as owned. Keys that are present in Port but not set in configuration are never sent, not even as `null`, and drop out of state; keys other tools add later never enter state. Destroying an imported resource before any apply removes nothing and warns.
+
+-> **Note:** `title` is required, and `measure_time_by` is filled by Port when it is not set. Removing `measure_time_by` from a key keeps the value Port stores.
+
+-> **Note:** Reading a blueprint requires the `read:blueprints` scope. The API declares no write scope.
+
+-> **Note:** Import by identity requires Terraform 1.12 or later.
+
+## Example Usage
+
+### Basic Usage
+
+{{ tffile "examples/resources/port_aggregation_properties/resource.tf" }}
+
+### Average over time
+
+{{ tffile "examples/resources/port_aggregation_properties/resource-average.tf" }}
+
+### Path filter
+
+{{ tffile "examples/resources/port_aggregation_properties/resource-path-filter.tf" }}
+
+### Count distinct
+
+{{ tffile "examples/resources/port_aggregation_properties/resource-count-distinct.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+In Terraform v1.12.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `identity` attribute. For example:
+
+{{ tffile "examples/resources/port_aggregation_properties/import-by-identity.tf" }}
+
+### Identity Schema
+
+#### Required
+
+- `blueprint` (String) Identifier of the blueprint whose aggregation properties are managed.
+
+In Terraform v1.5.0 and later, use an [`import` block](https://developer.hashicorp.com/terraform/language/import) to import `port_aggregation_properties` by its ID. The ID is the identifier of the blueprint. For example:
+
+{{ tffile "examples/resources/port_aggregation_properties/import-by-string-id.tf" }}
+
+Using `terraform import`, import `port_aggregation_properties` by its ID. For example:
+
+{{ codefile "console" "examples/resources/port_aggregation_properties/import.sh" }}

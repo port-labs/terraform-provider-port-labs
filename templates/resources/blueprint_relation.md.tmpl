@@ -1,0 +1,61 @@
+---
+page_title: "Port: port_blueprint_relation"
+subcategory: "Catalog"
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Resource: port_blueprint_relation
+
+{{ .Description | trimspace }}
+
+~> **Note:** Changing `blueprint` or `identifier` replaces the relation. Replacing or destroying a relation deletes its values on every entity and strips the mirror properties, aggregations and ownership that depend on it. Consider `lifecycle { prevent_destroy = true }` on relations that hold data. All other attributes update in place.
+
+~> **Note:** A relation key must be written by one resource. Create fails when `relations.<identifier>` already exists on the blueprint, whether it was declared inline on `port_blueprint` or `port_system_blueprint`, or set in the Port UI. The error names the key and the import command. Moving a relation here from an inline `port_blueprint` declaration is destructive for the same reason: remove it from the blueprint first, or import it. Set `force = true` to take over an existing key.
+
+~> **Note:** `target` must exist, and at most one direction of a circular pair of relations may be `required`. Port checks both at apply and returns its own message as an error on the attribute.
+
+~> **Note:** `many` and `required` cannot both be `true`. Port rejects the combination, and the provider rejects it at plan with an error on `required`. Set at most one of them to `true`.
+
+-> **Note:** Terraform owns only the `relations.<identifier>` key. Every write is one `PATCH` of that key, so the blueprint, its other relations and keys other tools write survive updates and destroy. Destroy sends `null` for this key only and never deletes the blueprint. A blueprint that is already gone counts as success.
+
+-> **Note:** Importing a relation reads its attributes into state, and nothing else. The first apply records the relation key in your configuration as owned. Attributes that are not set in configuration are never sent, and keys other tools add to the blueprint later never enter state.
+
+-> **Note:** Port rejects an empty `title` or `description`, so removing either from configuration leaves the existing value in place.
+
+-> **Note:** Reading a blueprint requires the `read:blueprints` scope. The API declares no write scope.
+
+-> **Note:** Import by identity requires Terraform 1.12 or later.
+
+## Example Usage
+
+### Basic Usage
+
+{{ tffile "examples/resources/port_blueprint_relation/resource.tf" }}
+
+### Circular
+
+{{ tffile "examples/resources/port_blueprint_relation/resource-circular.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+In Terraform v1.12.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `identity` attribute. For example:
+
+{{ tffile "examples/resources/port_blueprint_relation/import-by-identity.tf" }}
+
+### Identity Schema
+
+#### Required
+
+- `blueprint` (String) Identifier of the blueprint that holds the relation.
+- `identifier` (String) Identifier of the relation, the key under `relations` of the blueprint.
+
+In Terraform v1.5.0 and later, use an [`import` block](https://developer.hashicorp.com/terraform/language/import) to import `port_blueprint_relation` by its ID. The ID is the blueprint identifier and the relation identifier separated by a comma. For example:
+
+{{ tffile "examples/resources/port_blueprint_relation/import-by-string-id.tf" }}
+
+Using `terraform import`, import `port_blueprint_relation` by its ID. For example:
+
+{{ codefile "console" "examples/resources/port_blueprint_relation/import.sh" }}

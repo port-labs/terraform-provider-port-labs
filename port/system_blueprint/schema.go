@@ -31,7 +31,8 @@ func (r *Resource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *r
 	blueprintSchemas := blueprint.BlueprintSchema()
 
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Port System Blueprint Resource. This resource is used to extend system blueprints with additional properties and relations.",
+		MarkdownDescription: "Port System Blueprint Resource. This resource is used to extend system blueprints with additional properties and relations.\n\n" +
+			agentSystemBlueprintSchemaDoc(),
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,

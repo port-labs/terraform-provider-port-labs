@@ -1,0 +1,54 @@
+name: Label Human Commits
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: label-human-commits-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  human-commits:
+    name: Label human commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # No checkout: this trigger has a write token on fork PRs, so PR content must never run here.
+      - name: Label the PR if a human authored any commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          LABEL: human-commits
+        run: |
+          set -euo pipefail
+          # Only the commit author counts: a bot co-author doesn't matter, and merge commits are skipped.
+          # The listed logins are bots with regular user accounts. An author with no linked GitHub account is human.
+          # The log is public, so it shows only short SHAs.
+          HUMAN_COMMITS=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits?per_page=100" --jq '
+            .[]
+            | select((.parents | length) < 2)
+            | select(.author.type != "Bot")
+            | select([.author.login, .commit.author.name] | any(. // "" | endswith("[bot]")) | not)
+            | select((.author.login // "" | ascii_downcase) as $login
+                | ["claude", "cursoragent", "portmachineuser", "port-port-labs-github-ocean"] | index($login) | not)
+            | .sha[0:10]')
+
+          if [[ -n "$HUMAN_COMMITS" ]]; then
+            printf 'Human commits:\n%s\n' "$HUMAN_COMMITS"
+            if ! gh api "repos/$REPO/labels/$LABEL" >/dev/null 2>&1; then
+              gh api "repos/$REPO/labels" -f name="$LABEL" -f color=1D76DB \
+                -f description="Has commits authored by a human" >/dev/null ||
+                echo "::warning::Could not create the $LABEL label"
+            fi
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" -f "labels[]=$LABEL" >/dev/null
+          else
+            echo "No human commits"
+            CURRENT=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/labels" --jq '.[].name')
+            if grep -Fxq "$LABEL" <<< "$CURRENT"; then
+              gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/$LABEL" >/dev/null
+            fi
+          fi
